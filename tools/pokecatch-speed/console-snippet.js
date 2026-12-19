@@ -91,6 +91,24 @@
     Element.prototype.animate = patched;
   }
 
+  // 3) setTimeout / setInterval 时间扭曲
+  //    ⚠️ 控制台粘贴版是**页面加载之后**才注入的，而 bundle 在加载时就把原生定时器
+  //    捕获绑定了（const ds = Ei.setTimeout.bind(Ei)），所以这一项对游戏**无效**。
+  //    要时间扭曲请用油猴脚本版 / Chrome 扩展版（document-start 注入）。
+  const TIME_WARP = 10;                 // 1 = 关闭
+  if (TIME_WARP > 1) {
+    const origST = window.setTimeout.bind(window);
+    const origSI = window.setInterval.bind(window);
+    window.setTimeout = function (fn, delay, ...args) {
+      if (typeof delay === 'number' && delay > 0) delay = delay / TIME_WARP;
+      return origST(fn, delay, ...args);
+    };
+    window.setInterval = function (fn, delay, ...args) {
+      if (typeof delay === 'number' && delay > 0) delay = delay / TIME_WARP;
+      return origSI(fn, delay, ...args);
+    };
+  }
+
   const host = () => document.querySelector('#speed-btns');
 
   // 原型按钮：优先挑一个已经绑了游戏处理器的
@@ -144,6 +162,21 @@
       }
     }
     return true;
+  }
+
+  // 4) 自动点掉「点击继续」和「太棒了！」弹窗
+  const AUTO_CONTINUE = true;
+  if (AUTO_CONTINUE) {
+    const TAP_SEL = '.rc-tap, .hx-tap, .gift-tap';
+    setInterval(() => {
+      document.querySelectorAll(TAP_SEL).forEach((el) => {
+        if (el.offsetParent !== null) el.click();
+      });
+      document.querySelectorAll('#modal-root button').forEach((b) => {
+        const t = (b.textContent || '').trim();
+        if (t === '太棒了！' || t === '太棒了!') b.click();
+      });
+    }, 120);
   }
 
   // 3) 任意倍数：走 addEventListener，游戏重新初始化也顶不掉我们

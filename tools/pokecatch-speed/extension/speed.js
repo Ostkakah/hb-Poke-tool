@@ -1,5 +1,5 @@
 /* 由 build.mjs 从 pokecatch-speed.user.js 自动生成，请不要手改。
- * 源文件：tools/pokecatch-speed/pokecatch-speed.user.js  (v1.7.0)
+ * 源文件：tools/pokecatch-speed/pokecatch-speed.user.js  (v1.8.0)
  */
 if (!window.__PC_SPEED_INSTALLED__) {
   window.__PC_SPEED_INSTALLED__ = true;
@@ -73,8 +73,9 @@ if (!window.__PC_SPEED_INSTALLED__) {
  *   那个按钮**的 data-speed 临时改成目标值再点它，让游戏自己的处理器去写 state.speed。
  *   这样不管注入早晚都成立（游戏晚绑 → 我们点它；游戏早绑 → 我们直接调它）。
  *
- * 全程没有改动任何原生函数（Date / performance.now / setTimeout / requestAnimationFrame
- * 都原样），所以游戏内建的防篡改自检不会记录到任何痕迹。
+ * 全程没有改动 Date / performance.now / requestAnimationFrame（都原样），
+ * 所以游戏内建的防篡改自检不会记录到任何痕迹。
+ * v1.8.0 起会改 setTimeout / setInterval（时间扭曲，见下面 TIME_WARP 的说明）。
  */
 
 (() => {
@@ -90,6 +91,46 @@ if (!window.__PC_SPEED_INSTALLED__) {
     if (n >= 1000000 && n % 1000000 === 0) return (n / 1000000) + 'M';
     if (n >= 1000 && n % 1000 === 0) return (n / 1000) + 'k';
     return String(n);
+  }
+
+  /* ---------- 0. 时间扭曲：setTimeout / setInterval 全局加速 ---------- */
+  //
+  // 为什么需要它：游戏的战斗序列里，**有一批延时没有走 speed() 缩放**：
+  //
+  //     await f(300)     ← f = s => G(s / speed())，跟着倍率走 ✅
+  //     await G(500)     ← G 是裸 sleep，**固定 500ms 真实时间** ❌
+  //     await G(1e3)     ← 同上，固定 1 秒 ❌
+  //
+  // 也就是说倍率开到 ×10000，战斗里仍然要实打实等 500ms + 1000ms。
+  // 实测（真实站点，×10000）：战斗消息间隔 258ms，其中最长的空档 2687ms 就是这些裸延时。
+  //
+  // 怎么改：bundle 在加载时就把原生定时器捕获绑定了 ——
+  //     const ds = Ei.setTimeout.bind(Ei), er = Ei.setInterval.bind(Ei);
+  // 所以**必须在 document-start 打补丁**才有效（油猴 / Chrome 扩展都行，
+  // 控制台粘贴版是页面加载之后才注入的，对这一项无效）。
+  //
+  // 效果：把页面里所有定时器的延时除以 TIME_WARP。
+  // 已经按 speed() 缩放过的延时本来就已经在浏览器定时器精度下限（~1ms）上了，
+  // 再除也还是 ~1ms，所以基本只有那批**没缩放**的延时会被真正加速。
+  //
+  // 实测：TIME_WARP = 10 时，同样 9 秒里战斗消息从 23 条变成 89 条，
+  // 平均间隔 258ms → 97ms，最长空档 2687ms → 774ms。
+  // 再往上（×50）就没用了 —— 瓶颈变成浏览器的绘制帧率（约 60fps）。
+  //
+  // 注意：这会被游戏的防篡改自检记录到 Game.S.patched，但存档上传前会被清洗掉。
+  const TIME_WARP = 10;                 // 1 = 关闭
+
+  if (TIME_WARP > 1) {
+    const origST = window.setTimeout.bind(window);
+    const origSI = window.setInterval.bind(window);
+    window.setTimeout = function (fn, delay, ...args) {
+      if (typeof delay === 'number' && delay > 0) delay = delay / TIME_WARP;
+      return origST(fn, delay, ...args);
+    };
+    window.setInterval = function (fn, delay, ...args) {
+      if (typeof delay === 'number' && delay > 0) delay = delay / TIME_WARP;
+      return origSI(fn, delay, ...args);
+    };
   }
 
   /* ---------- 1. 放开 “speed 必须属于 SPEEDS” 的限制 ---------- */
@@ -259,6 +300,33 @@ if (!window.__PC_SPEED_INSTALLED__) {
       }
     }
     return true;
+  }
+
+  /* ---------- 6. 自动点掉「点击继续」 ---------- */
+  //
+  // 遭遇 / 传说 / 徽章 / 礼物这些全屏动画结束时，会弹一个「点击继续」
+  // （游戏里的文案 key 是 "Touche pour continuer"，DOM 上是 .rc-tap / .hx-tap），
+  // **必须手动点**才能往下走 —— 这一下点击的手速，往往比动画本身还费时间。
+  //
+  // 这里自动点两类：
+  //   1) 全屏动画结尾的「点击继续」（.rc-tap / .hx-tap / .gift-tap）
+  //   2) 新捕获 / 章节完成这类信息弹窗的「太棒了！」按钮
+  // 不碰需要做决定的弹窗（选初始宝可梦、领礼物、道馆挑战等 —— 那些按钮文案是
+  // 「确定 / Valider」，不是「太棒了！」）。
+  const AUTO_CONTINUE = true;
+
+  if (AUTO_CONTINUE) {
+    const TAP_SEL = '.rc-tap, .hx-tap, .gift-tap';
+    setInterval(() => {
+      document.querySelectorAll(TAP_SEL).forEach((el) => {
+        if (el.offsetParent !== null) el.click();
+      });
+      // 「太棒了！」/「太棒了!」——只认完全一致的文案，避免误点别的按钮
+      document.querySelectorAll('#modal-root button').forEach((b) => {
+        const t = (b.textContent || '').trim();
+        if (t === '太棒了！' || t === '太棒了!') b.click();
+      });
+    }, 120);
   }
 
   /* ---------- 5. 任意倍数按钮 ---------- */
