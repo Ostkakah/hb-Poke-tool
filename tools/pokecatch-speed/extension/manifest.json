@@ -1,0 +1,49 @@
+{
+  "manifest_version": 3,
+  "name": "Poke'Catch 加速",
+  "version": "1.7.0",
+  "description": "把 Poke'Catch Online 的速度上限从 ×3 提到 ×100 / ×1000 / ×10000，并支持任意倍数。只影响本机浏览器，不碰存档。",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://pokecatch-online.app/*",
+        "https://*.pokecatch-online.app/*"
+      ],
+      "js": [
+        "speed.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://pokecatch-online.app/*",
+        "https://*.pokecatch-online.app/*"
+      ],
+      "js": [
+        "inject.js"
+      ],
+      "run_at": "document_start",
+      "world": "ISOLATED",
+      "all_frames": false
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "speed.js"
+      ],
+      "matches": [
+        "https://pokecatch-online.app/*",
+        "https://*.pokecatch-online.app/*"
+      ]
+    }
+  ]
+}

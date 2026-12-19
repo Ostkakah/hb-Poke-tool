@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Poke'Catch Online — 自由倍速 ×100 / ×1000 / ×10000 / 任意
+// @name         Poke'Catch Online — 自由倍速 ×100 / ×1k / ×10k / ×100k / ×1M / 任意
 // @namespace    https://github.com/Ostkakah/hb-Poke-tool
-// @version      1.4.0
-// @description  把 Poke'Catch 的速度上限从 ×3 提到 ×100 / ×1000 / ×10000，并支持任意倍数
+// @version      1.7.0
+// @description  把 Poke'Catch 的速度上限从 ×3 提到 ×1000000，1 – 1000000 倍任意可调
 // @author       Ostkakah
 // @homepageURL  https://github.com/Ostkakah/hb-Poke-tool
 // @supportURL   https://github.com/Ostkakah/hb-Poke-tool/issues
@@ -15,7 +15,7 @@
 // ==/UserScript==
 
 /*
- * 原理（来自 app.c76e4027d8.js 的反查）：
+ * 原理（来自 app.2c1dc664ea.js 的反查，2026-12）：
  *
  *   CONFIG.SPEEDS     = [1, 4]        // 允许的速度
  *   CONFIG.SPEED_PACE = {4: 2.5}      // 速度 4 → 实际节奏 2.5（所以按钮显示 ×3）
@@ -31,18 +31,58 @@
  *   游戏时钟也按它推进（`r.addTime(dt * speed())`）。
  *
  *   生产环境下 CONFIG 被 Object.freeze 深度冻结，kr() 又会把不在 SPEEDS 里的速度
- *   夹到最大的合法值 —— 所以 speed=10000 会被夹成 4（节奏 2.5）。
+ *   夹到最大的合法值 —— 所以 speed=100 也会被夹成 4（节奏 2.5）。
  *
  * 这个脚本做三件事：
  *   1) 让 SPEEDS.includes(任意正整数) 返回 true → kr() 直接返回该值，整套动画按此加速；
  *      同时游戏自己的速度按钮处理器也会接受这个值。
  *   2) 让 MAX(SPEEDS.map(pace)) 变成最高预设档 → 放宽游戏自带的“每帧最多推进一步”的
  *      令牌桶限速（Jo = 1.25 * max(pace) / (STEP_MS/2)），否则探索节奏会被卡在约 9.6 步/秒。
- *   3) 注入档位按钮。注意：游戏的速度处理器闭包捕获了它自己那个按钮
- *      （`Ne => Ne.onclick = () => ... +Ne.dataset.speed ...`），所以**不能**直接复制
- *      处理器——那会永远写回 4。正确做法是尽早注入按钮，让游戏初始化时自己给每个
- *      按钮绑定处理器（这样闭包里的 Ne 就是我们注入的那个按钮）；万一来晚了没绑上，
- *      再退回“临时改写 data-speed 再点击”的兜底方案。
+ *   3) 注入档位按钮。
+ *
+ * ── v1.6.0：速度范围收到 1 – 100 倍 ────────────────────────────────────────
+ *
+ *   预设档位改成 ×10 / ×25 / ×50 / ×100，自定义倍数（点 ×?）的上限也从 100000
+ *   收到 100。整个区间 1 – 100 都能调。
+ *   令牌桶的上限跟着预设档走：max(pace) = 100 → 约 385 步/秒，
+ *   而 100 倍速下探索循环本身只需要约 154 步/秒 → 仍然不是瓶颈。
+ *
+ * ── v1.7.0：上限放到 1 000 000 倍 ───────────────────────────────────────────
+ *
+ *   预设档位改成 ×100 / ×1k / ×10k / ×100k / ×1M，自定义倍数 1 – 1000000 随便填。
+ *   按钮上用紧凑写法（×1k / ×1M），完整数值放在 title 里。
+ *   令牌桶：max(pace) = 1e6 → 约 384 万步/秒，永远不会是瓶颈；
+ *   真正到顶的是浏览器定时器精度（setTimeout 的最小间隔 ~1ms，
+ *   嵌套 5 层后 ~4ms），所以 1M 和 100k 的**探索节奏**几乎一样，
+ *   但**动画时长**仍然按倍数线性缩放（300ms ÷ 1e6 = 0.0003ms，等于瞬闪）。
+ *
+ * ── v1.5.0 修掉的坑（v1.4.0 在线上「没有生效」的真凶）────────────────────────
+ *
+ *   游戏的按钮处理器是这么写的：
+ *
+ *     i("#speed-btns button").forEach(Ne => Ne.onclick = () => {
+ *       na.SPEEDS.includes(+Ne.dataset.speed) && (r.state.speed = +Ne.dataset.speed, Be.save(), wa())
+ *     })
+ *
+ *   闭包里的 `Ne` 是**它自己那个按钮**。所以 `newBtn.onclick = proto.onclick` 这种
+ *   「复制处理器」的做法是错的：复制过去以后，无论点哪个档位，写回的都是
+ *   proto 自己的 data-speed（= 4，也就是 ×3），看起来就是「点了没反应」。
+ *
+ *   v1.4.0 里有一行 `btn.onclick = proto.onclick;`，导致后面那句兜底
+ *   （`if (typeof btn.onclick !== 'function') btn.onclick = swapHandler(...)`）
+ *   永远走不到 —— 兜底逻辑是死代码。
+ *
+ *   而「让游戏自己给新按钮绑处理器」这条路只有在**注入早于游戏初始化**时才成立：
+ *   游戏初始化时会把 #speed-btns 里现有的每个按钮各绑一个（闭包 Ne 就是本按钮，
+ *   这样反而是对的）。但这是一场竞速：
+ *     · bundle 未命中缓存 → 加载慢 → 我们 250ms 轮询时游戏还没初始化 → 绑定正确 ✅
+ *     · bundle 命中缓存 → 加载很快 → 游戏先初始化并绑定 → 我们再注入时只能复制
+ *       一个「写死 4」的处理器 → 点 ×50 也只写回 4 → 脚本看起来完全没生效 ❌
+ *   玩家平时都是命中缓存的，所以 v1.4.0 基本必然踩中这个分支。
+ *
+ *   v1.5.0 的做法：不再复制任何处理器。自己挂一个监听器，触发时把**游戏自己的
+ *   那个按钮**的 data-speed 临时改成目标值再点它，让游戏自己的处理器去写 state.speed。
+ *   这样不管注入早晚都成立（游戏晚绑 → 我们点它；游戏早绑 → 我们直接调它）。
  *
  * 全程没有改动任何原生函数（Date / performance.now / setTimeout / requestAnimationFrame
  * 都原样），所以游戏内建的防篡改自检不会记录到任何痕迹。
@@ -51,9 +91,17 @@
 (() => {
   'use strict';
 
-  const TIERS = [100, 1000, 10000];   // 预设档位（按钮）
-  const DEFAULT_TIER = 10000;          // 默认启用的档位
-  const MAX_TIER = 100000;             // 自定义倍数的上限
+  const TIERS = [100, 1000, 10000, 100000, 1000000];  // 预设档位（按钮）
+  const DEFAULT_TIER = 1000;            // 默认启用的档位
+  const MAX_TIER = 1000000;             // 自定义倍数的上限（1 – 1000000）
+
+  // 按钮上显示紧凑写法：×100 / ×1k / ×10k / ×100k / ×1M
+  // 只有整千/整百万才用紧凑写法（999999 这种就老老实实显示原数），完整数值放在 title 里。
+  function fmtSpeed(n) {
+    if (n >= 1000000 && n % 1000000 === 0) return (n / 1000000) + 'M';
+    if (n >= 1000 && n % 1000 === 0) return (n / 1000) + 'k';
+    return String(n);
+  }
 
   /* ---------- 1. 放开 “speed 必须属于 SPEEDS” 的限制 ---------- */
   const origIncludes = Array.prototype.includes;
@@ -89,29 +137,119 @@
     Array.prototype.map = patched;
   }
 
-  /* ---------- 3. 注入档位按钮 ---------- */
+  /* ---------- 3. 把 WAAPI 动画的时长也按倍数缩放 ---------- */
+  // 战斗里大部分延时已经是按速度缩放的（`f = s => G(s / speed())`，
+  // 闪光 `duration: 300 / speed()`），但还有一批**写死时长**的 WAAPI 动画：
+  //   横幅（banner）：进场 300ms + 退场 200ms，跟速度无关；
+  //   以及其它直接 `el.animate([...], {duration: N})` 的地方。
+  // 这些写死的时长是「一场战斗要等多久」的真正瓶颈（一场战斗 4~6 个横幅，
+  // 至少 2~3 秒跑不掉），所以把 Element.prototype.animate 的 duration 也除以倍数。
+  //
+  // 游戏自带的防篡改自检只查 Date / Date.now / performance.now / setTimeout /
+  // setInterval / requestAnimationFrame，不查 Element.prototype.animate。
+  const SCALE_WAAPI = true;
+
+  // CONFIG.SPEED_PACE = {4: 2.5}：内部值 4 对应的真实节奏是 2.5（按钮显示 ×3）
+  const PACE = { 1: 1, 4: 2.5 };
+
+  let paceCache = 1;
+  let paceAt = 0;
+
+  function currentPace() {
+    const now = performance.now();
+    if (now - paceAt < 100) return paceCache;
+    paceAt = now;
+    let raw = activeSpeed();
+    if (!raw) {
+      try {
+        const save = JSON.parse(localStorage.getItem('gachamon-save-v1'));
+        raw = +save?.adv?.speed || 1;
+      } catch { raw = 1; }
+    }
+    paceCache = PACE[raw] ?? Math.max(1, raw);
+    return paceCache;
+  }
+
+  // 当前生效的速度：画面上带 'on' 高亮的那个按钮就是它
+  //（游戏重绘时会按 state.speed 给对应按钮打 'on'）
+  function activeSpeed() {
+    const on = document.querySelector('#speed-btns button.on');
+    const v = on ? +on.dataset.speed : 0;
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  }
+
+  if (SCALE_WAAPI) {
+    const origAnimate = Element.prototype.animate;
+    if (!origAnimate.__pcSpeed) {
+      const patched = function (keyframes, options) {
+        if (typeof options === 'number') {
+          const k = currentPace();
+          return origAnimate.call(this, keyframes, k > 1 ? Math.max(0, options / k) : options);
+        }
+        if (options && options.duration) {
+          const k = currentPace();
+          if (k > 1) {
+            const o = Object.assign({}, options);
+            o.duration = Array.isArray(options.duration)
+              ? options.duration.map(d => Math.max(0, d / k))
+              : Math.max(0, options.duration / k);
+            return origAnimate.call(this, keyframes, o);
+          }
+        }
+        return origAnimate.call(this, keyframes, options);
+      };
+      patched.__pcSpeed = true;
+      Element.prototype.animate = patched;
+    }
+  }
+
+  /* ---------- 4. 档位 / 自定义按钮 ---------- */
   const host = () => document.querySelector('#speed-btns');
 
-  // 兜底处理器：把原型按钮临时改成目标档位再点，让游戏自己的处理器写入对应 speed
-  function swapHandler(proto, tier) {
-    return function () {
-      const old = proto.dataset.speed;
-      proto.dataset.speed = String(tier);
-      try {
-        proto.click();
-      } finally {
-        proto.dataset.speed = old;
-        proto.classList.remove('on'); // 清掉点击瞬间被误标的高亮
-      }
-    };
+  // 原型按钮：优先挑一个**已经绑了游戏处理器**的（游戏初始化后才会有 onclick）
+  function protoBtn() {
+    const h = host();
+    if (!h) return null;
+    const b4 = h.querySelector('button[data-speed="4"]');
+    const b1 = h.querySelector('button[data-speed="1"]');
+    if (b4 && typeof b4.onclick === 'function') return b4;
+    if (b1 && typeof b1.onclick === 'function') return b1;
+    return b4 || b1;
+  }
+
+  // 让**游戏自己的处理器**把 state.speed 写成 n。
+  // 做法：把原型按钮的 data-speed 临时改成 n，再点它 —— 处理器读的是自己按钮的
+  // dataset.speed，所以这次点击就会写回 n。绝对不要把 proto.onclick 复制给别人。
+  function applySpeed(n) {
+    const proto = protoBtn();
+    if (!proto) return false;
+    if (typeof proto.onclick !== 'function') return false; // 游戏还没初始化，稍后重试
+
+    const prev = proto.dataset.speed;
+    proto.dataset.speed = String(n);
+    try {
+      proto.click();
+    } finally {
+      proto.dataset.speed = prev;
+    }
+    // 游戏重绘（wa()）会自己管高亮，这里只是兜底，避免原型按钮留下高亮
+    syncHighlight(n);
+    return true;
+  }
+
+  function syncHighlight(n) {
+    const h = host();
+    if (!h) return;
+    h.querySelectorAll('button').forEach(b => {
+      b.classList.toggle('on', +b.dataset.speed === n);
+    });
   }
 
   function ensureButtons() {
     const h = host();
     if (!h) return false;
 
-    const proto = h.querySelector('button[data-speed="4"]') ||
-                  h.querySelector('button[data-speed="1"]');
+    const proto = protoBtn();
     if (!proto) return false;
 
     for (const tier of TIERS) {
@@ -119,73 +257,131 @@
       if (!btn) {
         btn = proto.cloneNode(true);
         btn.dataset.speed = String(tier);
-        btn.textContent = '×' + tier;
+        btn.textContent = '×' + fmtSpeed(tier);
         btn.title = tier + ' 倍速（脚本注入）';
         h.appendChild(btn);
-
-        // 早期注入时 proto 还没处理器，这里复制到的会是 null；
-        // 之后游戏初始化会给 #speed-btns 里的每个按钮各绑一个（闭包 Ne 就是本按钮）✔
-        btn.onclick = proto.onclick;
       }
 
-      // 只有在真的没有处理器时，才用兜底方案（绝不覆盖游戏自己绑的处理器）
-      if (typeof btn.onclick !== 'function' && typeof proto.onclick === 'function') {
-        btn.onclick = swapHandler(proto, tier);
+      // 绝不复用 proto.onclick —— 那个处理器的闭包写死了 proto 的 data-speed（=4）。
+      // 我们自己挂一个监听器，交给 applySpeed 去借游戏自己的处理器写档位。
+      if (!btn.__pcBound) {
+        btn.__pcBound = true;
+        btn.addEventListener('click', () => { applySpeed(tier); });
       }
     }
     return true;
   }
 
-  /* ---------- 4. 任意倍数按钮 ---------- */
-  // 用 addEventListener 而不是 onclick：这样游戏即使重新初始化、给所有按钮绑上
-  // 自己的速度处理器，也不会把我们的弹窗逻辑顶掉（它的 data-speed 是 0，
-  // 走游戏自己的处理器时 SPEEDS.includes(0) 为假，什么都不会发生）。
-  function applyCustom(n) {
-    const h = host();
-    const proto = h.querySelector('button[data-speed="4"]');
-    if (!proto || typeof proto.onclick !== 'function') return;
+  /* ---------- 5. 任意倍数按钮 ---------- */
+  // ⚠️ 2 是这个游戏的**保留值**：状态读取函数里写死了 `+u.speed == 2 && (u.speed = 4)`，
+  // 也就是说 2 倍每次读状态都会被悄悄改回 4（= 游戏的 ×3）。
+  // 所以自定义输入里要把 2 拦下来，不然按钮写着「×2」而游戏实际在跑 ×3。
+  const RESERVED = 2;
 
-    // 先把自定义按钮的档位改好：游戏随后的重绘会把它标成 “on”
-    const btn = h.querySelector('button[data-custom]');
+  function askSpeed(cur) {
+    // 不用 window.prompt —— 有些浏览器直接禁用它（应用内浏览器就会报
+    // “prompt() is not supported.”），Chrome 连着弹几次还会问「阻止此页面创建更多对话框」。
+    // 改成页面里自己画一个小输入框：回车确定，Esc 或点外面取消。
+    return new Promise((resolve) => {
+      const btn = host()?.querySelector('button[data-custom]');
+      if (!btn) return resolve(null);
+
+      const r = btn.getBoundingClientRect();
+      const panel = document.createElement('div');
+      panel.id = 'pc-speed-panel';
+      panel.style.cssText =
+        'position:fixed;z-index:2147483647;display:flex;gap:8px;align-items:center;' +
+        'left:' + Math.round(r.left) + 'px;top:' + Math.round(Math.max(8, r.top - 44)) + 'px;' +
+        'padding:8px 10px;background:#151a2b;border:1px solid #3a4468;border-radius:9px;' +
+        'box-shadow:0 8px 24px rgba(0,0,0,.5);color:#e8ecff;font:12px/1.4 system-ui,sans-serif;';
+
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.min = '1';
+      input.max = String(MAX_TIER);
+      input.step = '1';
+      input.value = String(cur);
+      input.style.cssText =
+        'width:68px;background:#0e1220;color:#e8ecff;border:1px solid #3a4468;border-radius:6px;padding:4px 7px;font:inherit;';
+
+      const ok = document.createElement('button');
+      ok.type = 'button';
+      ok.textContent = '确定';
+      ok.style.cssText =
+        'background:#ffd23a;color:#241a00;border:0;border-radius:6px;padding:5px 12px;cursor:pointer;font:inherit;font-weight:600;';
+
+      const err = document.createElement('span');
+      err.style.cssText = 'color:#ff9a9a;font-size:11px;max-width:200px;';
+
+      panel.append(input, ok, err);
+      document.body.appendChild(panel);
+
+      let closed = false;
+      const close = (v) => {
+        if (closed) return;
+        closed = true;
+        document.removeEventListener('mousedown', onAway, true);
+        panel.remove();
+        resolve(v);
+      };
+      const onAway = (e) => { if (!panel.contains(e.target)) close(null); };
+
+      ok.addEventListener('click', () => {
+        const raw = input.value.trim();
+        const n = Math.floor(Number(raw));
+        if (!raw || !Number.isFinite(n)) { err.textContent = '请填数字'; return; }
+        if (n < 1) { err.textContent = '至少 1 倍'; return; }
+        if (n === RESERVED) { err.textContent = '2 是游戏保留值，会变回 ×3'; input.value = '3'; return; }
+        close(Math.min(n, MAX_TIER));          // 超过上限就钳到 MAX_TIER
+      });
+
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); ok.click(); }
+        else if (e.key === 'Escape') { e.preventDefault(); close(null); }
+        e.stopPropagation();                    // 别让游戏的热键抢走按键
+      });
+      panel.addEventListener('keydown', (e) => e.stopPropagation());
+      panel.addEventListener('mousedown', (e) => e.stopPropagation());
+      panel.addEventListener('click', (e) => e.stopPropagation());
+
+      setTimeout(() => document.addEventListener('mousedown', onAway, true), 0);
+      input.focus();
+      input.select();
+    });
+  }
+
+  function setCustom(n) {
+    const btn = host()?.querySelector('button[data-custom]');
     if (btn) {
       btn.dataset.speed = String(n);
-      btn.textContent = '×' + n;
+      btn.textContent = '×' + fmtSpeed(n);
       btn.title = n + ' 倍速（自定义）· 点击可改';
     }
-
-    const old = proto.dataset.speed;
-    proto.dataset.speed = String(n);
-    try {
-      proto.click();
-    } finally {
-      proto.dataset.speed = old;
-      proto.classList.remove('on'); // 清掉点击瞬间被误标的高亮
-    }
+    applySpeed(n);
   }
 
   function ensureCustomButton() {
     const h = host();
     if (!h) return false;
-    const proto = h.querySelector('button[data-speed="4"]');
-    // 必须等游戏初始化完（处理器已挂上），否则自定义按钮会被游戏当成普通档位
-    if (!proto || typeof proto.onclick !== 'function') return false;
+    const proto = protoBtn();
+    if (!proto) return false;
 
     let btn = h.querySelector('button[data-custom]');
     if (!btn) {
       btn = proto.cloneNode(true);
       btn.dataset.custom = '1';
-      btn.dataset.speed = '0';       // 不会误触游戏自己的速度写入
+      btn.dataset.speed = '0';       // 0 不会触发游戏自己的「写档位」逻辑
       btn.textContent = '×?';
       btn.title = '点击输入任意倍数（1 - ' + MAX_TIER + '）';
       h.appendChild(btn);
 
+      // 用 addEventListener 而不是 onclick：游戏即使重新初始化、给所有按钮绑上
+      // 自己的速度处理器，也不会把我们的弹窗逻辑顶掉。
       btn.addEventListener('click', () => {
-        const cur = +(btn.dataset.speed || 0) || DEFAULT_TIER;
-        const ans = window.prompt('速度倍数（1 - ' + MAX_TIER + '）', String(cur));
-        if (ans == null) return;
-        const n = Math.floor(Number(ans));
-        if (!Number.isFinite(n) || n < 1) return;
-        applyCustom(Math.min(n, MAX_TIER));
+        askSpeed(activeSpeed() || DEFAULT_TIER).then((n) => {
+          if (n == null) return;
+          setCustom(n);
+        });
       });
     }
     return true;
@@ -196,17 +392,27 @@
   function install() {
     if (!ensureButtons()) return;
     ensureCustomButton();
+    ensureObservedHost();
     if (activated) return;
-    const btn = host()?.querySelector('button[data-speed="' + DEFAULT_TIER + '"]');
-    if (!btn || typeof btn.onclick !== 'function') return;
-    btn.click(); // 游戏自己的处理器会写 state.speed 并存档
-    activated = true;
+    if (applySpeed(DEFAULT_TIER)) activated = true; // 借游戏自己的处理器写 state.speed 并存档
   }
 
-  // 冒险画面会重绘，#speed-btns 的内容可能被重建，所以持续检查
+  // 冒险画面会重绘，#speed-btns 的内容可能被重建，所以持续检查。
+  // 只盯 #speed-btns 自己（而不是整篇 document）—— 高倍速下游戏每秒能改上千次 DOM，
+  // 在 document 上挂 MutationObserver 会白白拖慢游戏。
+  let hostObs = null;
+  let observedHost = null;
+
+  function ensureObservedHost() {
+    const h = host();
+    if (!h || observedHost === h) return;
+    if (hostObs) { hostObs.disconnect(); hostObs = null; }
+    observedHost = h;
+    hostObs = new MutationObserver(() => { ensureButtons(); ensureCustomButton(); });
+    hostObs.observe(h, { childList: true });
+  }
+
   const iv = setInterval(install, 250);
-  const mo = new MutationObserver(() => { ensureButtons(); ensureCustomButton(); });
-  mo.observe(document.documentElement, { childList: true, subtree: true });
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', install, { once: true });

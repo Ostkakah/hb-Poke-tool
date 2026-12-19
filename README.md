@@ -16,7 +16,7 @@
 
 | 工具 | 一句话说明 | 效果 | 详情 |
 | :-- | :-- | :-- | :-- |
-| **Poke'Catch 加速** | 把游戏自带的 `×1 / ×3` 速度上限提到 **×100 / ×1000 / ×10000**，还能自定义任意倍数 | 战斗动画与探索节奏同步加速 | [查看文档 →](tools/pokecatch-speed/README.md) |
+| **Poke'Catch 加速** | 把游戏自带的 `×1 / ×3` 速度上限提到 **×1000000**，1 – 1000000 倍任意可调 | 战斗动画与探索节奏同步加速 | [查看文档 →](tools/pokecatch-speed/README.md) |
 
 > 每个工具都是独立目录，互不影响，可以单独取用。
 
@@ -26,10 +26,15 @@
 
 ### Poke'Catch 加速
 
-游戏原生的速度开关最高只有 `×3`，这个脚本把它提到 **×100 / ×1000 / ×10000**，
-默认直接给你开到 **×10000（1w）**；点 `×?` 还能自己填任意倍数（1 – 100000）。
+游戏原生的速度开关最高只有 `×3`，这个脚本把它提到 **×1000000**，
+默认直接给你开到 **×1000**；点 `×?` 还能自己填 1 – 1000000 之间的任意倍数（上限可到 `×1M`）。
 
-**方式一：油猴脚本（推荐，完整体验）**
+**方式一：Chrome 扩展（推荐，不想装油猴就选这个）**
+
+仓库里带了打包好的扩展，`chrome://extensions/` → 开「开发者模式」→ 「加载已解压的扩展程序」→
+选中 [`tools/pokecatch-speed/extension`](tools/pokecatch-speed/extension) 文件夹即可。
+
+**方式二：油猴脚本（效果一样）**
 
 1. 浏览器安装 [Tampermonkey](https://www.tampermonkey.net/) 或 [Violentmonkey](https://violentmonkey.github.io/)；
 2. 打开下面这个链接，点「安装」：
@@ -40,10 +45,10 @@
 
 3. 刷新 [pokecatch-online.app](https://pokecatch-online.app/)，进入冒险画面。
 
-右下角会多出 **`×100` / `×1000` / `×10000` / `×?`** 四个按钮并自动启用 `×10000`；
+右下角会多出 **`×100` / `×1k` / `×10k` / `×100k` / `×1M` / `×?`** 几个按钮并自动启用 `×1000`；
 点回 `×1` / `×3` 即可降速。
 
-**方式二：免安装（不想装扩展就用这个）**
+**方式三：免安装（不想装扩展就用这个）**
 
 打开游戏 → `F12` → 「控制台 / Console」→ 粘贴 [`console-snippet.js`](tools/pokecatch-speed/console-snippet.js) 的全部内容 → 回车 → 点「继续」进游戏。
 
@@ -51,6 +56,10 @@
 > 所以**遭遇频率**会明显低于油猴版。想要完整体验请用方式一。
 
 想换默认档位或加减预设档位：改脚本里的 `TIERS` 与 `DEFAULT_TIER` 两个常量即可。
+
+> **v1.5.0 修复**：v1.4.0 的档位按钮其实一直把速度写回 `4`（×3），所以看着像完全没生效。
+> 原因是复制了游戏的速度处理器，而那个处理器的闭包捕获的是它自己那个按钮。
+> 细节见 [详细文档 →](tools/pokecatch-speed/README.md#️-v150修掉脚本点了没反应的真凶2026-12-19)。
 
 ---
 
@@ -64,15 +73,24 @@
     └── pokecatch-speed/            # Poke'Catch 加速
         ├── README.md               # 详细文档：原理、安装、验证、坑
         ├── pokecatch-speed.user.js # 油猴脚本（主交付物）
-        └── console-snippet.js      # 控制台粘贴版（免安装）
+        ├── console-snippet.js      # 控制台粘贴版（免安装）
+        └── extension/              # Chrome 扩展版（同一份逻辑）
+            ├── manifest.json
+            ├── speed.js            # 由 build.mjs 自动生成，勿手改
+            ├── inject.js           # 兜底注入
+            ├── build.mjs           # 从 .user.js 重新生成 speed.js
+            ├── make-icons.mjs      # 重新生成图标
+            └── icons/
 ```
 
 ---
 
 ## 共同约定
 
-- **不改动任何原生函数。** 脚本只碰 `Array.prototype` 上两个方法，不动 `Date` / `performance.now` /
-  `setTimeout` / `requestAnimationFrame`，因此目标站点内建的防篡改自检不会记录到任何痕迹。
+- **不改动任何原生计时函数。** 脚本只碰 `Array.prototype` 上的两个方法，外加
+  `Element.prototype.animate`（把写死的动画时长也按倍数缩放），
+  不动 `Date` / `Date.now` / `performance.now` / `setTimeout` / `setInterval` /
+  `requestAnimationFrame`，因此目标站点内建的防篡改自检不会记录到任何痕迹。
 - **不碰目标站点的数据。** 所有改动都发生在浏览器本地，不读写站点的存档、不伪造任何请求。
 - **版本号写在脚本头部**（`@version`），油猴会自动检查更新（仓库里已配好 `@updateURL`）。
 
