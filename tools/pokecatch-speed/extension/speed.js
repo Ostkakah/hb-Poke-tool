@@ -1,5 +1,5 @@
 /* 由 build.mjs 从 pokecatch-speed.user.js 自动生成，请不要手改。
- * 源文件：tools/pokecatch-speed/pokecatch-speed.user.js  (v1.8.0)
+ * 源文件：tools/pokecatch-speed/pokecatch-speed.user.js  (v1.9.0)
  */
 if (!window.__PC_SPEED_INSTALLED__) {
   window.__PC_SPEED_INSTALLED__ = true;
@@ -167,7 +167,62 @@ if (!window.__PC_SPEED_INSTALLED__) {
     Array.prototype.map = patched;
   }
 
-  /* ---------- 3. 把 WAAPI 动画的时长也按倍数缩放 ---------- */
+  /* ---------- 3. 地下通道加速 ---------- */
+  //
+  // 地下通道（Souterrains）是**另一套计时**，和冒险画面的 speed() 完全无关：
+  //
+  //   CONFIG.UNDERGROUND.STEP_MS   = 2800                                  // 每推进一层 2800ms
+  //   CONFIG.UNDERGROUND.WALL_MS   = 45e3                                   // 撞墙的默认停留
+  //   CONFIG.UNDERGROUND.WALL_FROM = {25:4e4, 50:35e3, 75:3e4, 100:25e3, 150:1e4}
+  //
+  // 队伍派出去以后：
+  //   结束时刻 = start + (层数 + 1) * STEP_MS
+  //   当前进度 = (now - start) / STEP_MS                    ← 已经走了多少「步」
+  //   撞墙时长 = (WALL_FROM[深度] ?? WALL_MS) * WALL_SLOW[墙型]
+  //   每层步数 = FLOOR_EXTRA + 撞墙时长 / STEP_MS            ← 注意这里除的是 STEP_MS
+  //
+  // 关键：**层数是用「步」算的，而一步就是 STEP_MS 毫秒**。
+  // 想让整个地下快 N 倍，就得把所有以毫秒计的时长一起除以 N：
+  //   STEP_MS、WALL_MS、WALL_FROM 的每一个值。
+  // 三者同时除 → 步数（层数）完全不变，真实耗时变成 1/N。
+  // 只除 STEP_MS 的话，撞墙要花的步数会涨成 N 倍 —— 反而更慢。
+  //
+  // 障碍：CONFIG 在启动时被 Object.freeze 深度冻结（封禁动作在 bundle 脚本执行
+  // 那一刻同步发生）。对策和蛋加速一样 —— 包一层 Object.freeze，在它冻结 CONFIG
+  // 的瞬间改掉 UNDERGROUND 里的这三个常量，再交还原函数冻结。
+  // 所以这一项**必须在 document-start 运行**才有效（油猴 / 扩展都行）。
+  const UNDERGROUND_SPEED = 10000;   // 1 = 关闭
+
+  if (UNDERGROUND_SPEED > 1) {
+    const scaled = new WeakSet();
+    const origFreeze = Object.freeze;
+    if (!origFreeze.__pcUg) {
+      const patched = function (obj) {
+        try {
+          // CONFIG 是唯一带 UNDERGROUND.STEP_MS 形状的对象
+          const ug = obj && typeof obj === 'object' ? obj.UNDERGROUND : null;
+          if (ug && typeof ug === 'object' && typeof ug.STEP_MS === 'number' && !scaled.has(ug)) {
+            scaled.add(ug);
+            ug.STEP_MS /= UNDERGROUND_SPEED;
+            if (typeof ug.WALL_MS === 'number') ug.WALL_MS /= UNDERGROUND_SPEED;
+            if (ug.WALL_FROM && typeof ug.WALL_FROM === 'object') {
+              for (const k of Object.keys(ug.WALL_FROM)) {
+                const v = ug.WALL_FROM[k];
+                if (typeof v === 'number') ug.WALL_FROM[k] = v / UNDERGROUND_SPEED;
+              }
+            }
+          }
+        } catch (e) {
+          // 识别不到就按原样冻结
+        }
+        return origFreeze.call(Object, obj);
+      };
+      patched.__pcUg = true;
+      Object.freeze = patched;
+    }
+  }
+
+  /* ---------- 4. 把 WAAPI 动画的时长也按倍数缩放 ---------- */
   // 战斗里大部分延时已经是按速度缩放的（`f = s => G(s / speed())`，
   // 闪光 `duration: 300 / speed()`），但还有一批**写死时长**的 WAAPI 动画：
   //   横幅（banner）：进场 300ms + 退场 200ms，跟速度无关；
@@ -233,7 +288,7 @@ if (!window.__PC_SPEED_INSTALLED__) {
     }
   }
 
-  /* ---------- 4. 档位 / 自定义按钮 ---------- */
+  /* ---------- 5. 档位 / 自定义按钮 ---------- */
   const host = () => document.querySelector('#speed-btns');
 
   // 原型按钮：优先挑一个**已经绑了游戏处理器**的（游戏初始化后才会有 onclick）
@@ -302,7 +357,7 @@ if (!window.__PC_SPEED_INSTALLED__) {
     return true;
   }
 
-  /* ---------- 6. 自动点掉「点击继续」 ---------- */
+  /* ---------- 7. 自动点掉「点击继续」 ---------- */
   //
   // 遭遇 / 传说 / 徽章 / 礼物这些全屏动画结束时，会弹一个「点击继续」
   // （游戏里的文案 key 是 "Touche pour continuer"，DOM 上是 .rc-tap / .hx-tap），
@@ -329,7 +384,7 @@ if (!window.__PC_SPEED_INSTALLED__) {
     }, 120);
   }
 
-  /* ---------- 5. 任意倍数按钮 ---------- */
+  /* ---------- 6. 任意倍数按钮 ---------- */
   // ⚠️ 2 是这个游戏的**保留值**：状态读取函数里写死了 `+u.speed == 2 && (u.speed = 4)`，
   // 也就是说 2 倍每次读状态都会被悄悄改回 4（= 游戏的 ×3）。
   // 所以自定义输入里要把 2 拦下来，不然按钮写着「×2」而游戏实际在跑 ×3。
