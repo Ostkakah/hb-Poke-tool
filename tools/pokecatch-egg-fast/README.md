@@ -142,6 +142,18 @@ const AUTO_HATCH = true;     // 自动点掉已就绪的蛋
 document.querySelectorAll('#pen-eggs .pen-egg.ready').forEach((b) => { if (!b.disabled) b.click(); });
 ```
 
+## 怎么确认装的是哪一版
+
+页面**左下角**有个角标，写着这个页面实际加载的版本：
+
+```
+蛋加速 v1.4.0
+```
+
+- 角标显示 `v1.4.0` → 跑的是最新版，孵化时间 0.144 秒；
+- 显示更旧的版本 → 没更新成功：扩展要点「重新加载 / Reload」，油猴建议**删掉旧脚本重新装**
+  （raw 链接：<https://raw.githubusercontent.com/Ostkakah/hb-Poke-tool/main/tools/pokecatch-egg-fast/pokecatch-egg-fast.user.js>）。
+
 ## 已知副作用
 
 - 蛋会很快孵出来，孕育屋基本变成「无限下蛋 → 秒孵」；原本 4 小时一颗的产出节奏没有了。

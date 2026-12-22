@@ -1,5 +1,5 @@
 /* 由 build.mjs 从 pokecatch-egg-fast.user.js 自动生成，请不要手改。
- * 源文件：tools/pokecatch-egg-fast/pokecatch-egg-fast.user.js  (v1.3.0)
+ * 源文件：tools/pokecatch-egg-fast/pokecatch-egg-fast.user.js  (v1.4.0)
  */
 if (!window.__PC_EGG_INSTALLED__) {
   window.__PC_EGG_INSTALLED__ = true;
@@ -125,5 +125,45 @@ if (!window.__PC_EGG_INSTALLED__) {
       }
     }, AUTO_HATCH_MS);
   }
+
+  /* ---------- 版本徽章 ---------- */
+  //
+  // 扩展和油猴都要手动更新/重新加载，光看「有没有变快」根本分不清
+  // 是「没生效」还是「跑的是旧版」。这个角标直接告诉你**这个页面实际跑的是哪一版**。
+  const TOOL_LABEL = '蛋加速';
+  const TOOL_VERSION = '1.4.0';
+
+  function showBadge() {
+    try {
+      const reg = (window.__PC_TOOLS__ = window.__PC_TOOLS__ || {});
+      reg[TOOL_LABEL] = 'v' + TOOL_VERSION;
+      let el = document.getElementById('pc-tools-badge');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'pc-tools-badge';
+        el.style.cssText = [
+          'position:fixed', 'left:6px', 'bottom:6px', 'z-index:2147483000',
+          'font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace',
+          'color:#9fe8ff', 'background:rgba(8,12,22,.72)',
+          'border:1px solid rgba(150,230,255,.22)', 'border-radius:6px',
+          'padding:3px 7px', 'cursor:pointer', 'opacity:.5',
+          'white-space:pre', 'user-select:none',
+        ].join(';');
+        el.title = '点击隐藏；这是当前页面实际加载的脚本版本';
+        el.addEventListener('click', () => el.remove());
+        (document.body || document.documentElement).appendChild(el);
+      }
+      el.textContent = Object.keys(reg).sort().map((k) => k + ' ' + reg[k]).join('\n');
+    } catch (e) {
+      // 忽略
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', showBadge, { once: true });
+  } else {
+    showBadge();
+  }
+
 })();
 }

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poke'Catch Online — 蛋 100000 倍速孵化 + 自动孵化
 // @namespace    https://github.com/Ostkakah/hb-Poke-tool
-// @version      1.3.0
+// @version      1.4.0
 // @description  把孕育屋的孵化时间与下蛋冷却加速 100000 倍（4 小时 → 约 0.14 秒），并自动点掉已就绪的蛋
 // @author       Ostkakah
 // @homepageURL  https://github.com/Ostkakah/hb-Poke-tool
@@ -136,4 +136,44 @@
       }
     }, AUTO_HATCH_MS);
   }
+
+  /* ---------- 版本徽章 ---------- */
+  //
+  // 扩展和油猴都要手动更新/重新加载，光看「有没有变快」根本分不清
+  // 是「没生效」还是「跑的是旧版」。这个角标直接告诉你**这个页面实际跑的是哪一版**。
+  const TOOL_LABEL = '蛋加速';
+  const TOOL_VERSION = '1.4.0';
+
+  function showBadge() {
+    try {
+      const reg = (window.__PC_TOOLS__ = window.__PC_TOOLS__ || {});
+      reg[TOOL_LABEL] = 'v' + TOOL_VERSION;
+      let el = document.getElementById('pc-tools-badge');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'pc-tools-badge';
+        el.style.cssText = [
+          'position:fixed', 'left:6px', 'bottom:6px', 'z-index:2147483000',
+          'font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace',
+          'color:#9fe8ff', 'background:rgba(8,12,22,.72)',
+          'border:1px solid rgba(150,230,255,.22)', 'border-radius:6px',
+          'padding:3px 7px', 'cursor:pointer', 'opacity:.5',
+          'white-space:pre', 'user-select:none',
+        ].join(';');
+        el.title = '点击隐藏；这是当前页面实际加载的脚本版本';
+        el.addEventListener('click', () => el.remove());
+        (document.body || document.documentElement).appendChild(el);
+      }
+      el.textContent = Object.keys(reg).sort().map((k) => k + ' ' + reg[k]).join('\n');
+    } catch (e) {
+      // 忽略
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', showBadge, { once: true });
+  } else {
+    showBadge();
+  }
+
 })();

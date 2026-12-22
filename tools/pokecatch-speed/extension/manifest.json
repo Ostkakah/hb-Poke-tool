@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Poke'Catch 加速",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "description": "把 Poke'Catch Online 的速度上限从 ×3 提到 ×100 / ×1000 / ×10000，并支持任意倍数。只影响本机浏览器，不碰存档。",
   "icons": {
     "16": "icons/icon16.png",
