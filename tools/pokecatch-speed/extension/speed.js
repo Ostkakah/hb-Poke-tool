@@ -1,5 +1,5 @@
 /* 由 build.mjs 从 pokecatch-speed.user.js 自动生成，请不要手改。
- * 源文件：tools/pokecatch-speed/pokecatch-speed.user.js  (v1.9.0)
+ * 源文件：tools/pokecatch-speed/pokecatch-speed.user.js  (v1.10.0)
  */
 if (!window.__PC_SPEED_INSTALLED__) {
   window.__PC_SPEED_INSTALLED__ = true;
@@ -120,11 +120,66 @@ if (!window.__PC_SPEED_INSTALLED__) {
   // 注意：这会被游戏的防篡改自检记录到 Game.S.patched，但存档上传前会被清洗掉。
   const TIME_WARP = 10;                 // 1 = 关闭
 
-  if (TIME_WARP > 1) {
-    const origST = window.setTimeout.bind(window);
-    const origSI = window.setInterval.bind(window);
+  //
+  // ── 地下通道单独再放大（v1.10.0）────────────────────────────────────────
+  //
+  // 地下通道（Souterrains）的**交互挖掘**是另一套写死的延时，跟 speed() 和
+  // CONFIG.UNDERGROUND 都没关系 —— 它就在地下画面的主循环里：
+  //
+  //     const { sleep: W, ... } = a.UI;
+  //     for (;;) {
+  //       ...
+  //       if (!Ta.length || document.hidden) { await W(400); continue; }
+  //       if (!Et(Ya) || ...) await W(900);
+  //       else await rn(Ya);
+  //       await W(Ya.dataset.state === "dig" || Ta.length > 1 ? 250 : 550);
+  //     }
+  //
+  // a.UI.sleep 内部是 `ds(da, z)`，ds 就是 bundle 在加载时捕获的 setTimeout ——
+  // 所以它吃得到 TIME_WARP，但只有 10 倍，矿坑动作依然是每 250~900ms 一次。
+  //
+  // 这里在**地下画面打开时**把延时再放大 UNDERGROUND_SPEED 倍。
+  // 为什么要判断「地下画面打开」：
+  //   · 全局放大 1w 倍的话，战斗、云存档的请求超时等等都会被一起压扁，
+  //     云存档的防抖定时器可能提前触发 → 存档请求刷屏甚至被限流；
+  //   · 只在地下画面开着的时候放大，影响面就只在地下。
+  //
+  // 判定方式：屏幕框架给当前屏幕的容器加 `.screen.active`
+  //     i(".screen").forEach(Le => Le.classList.toggle("active", Le.id === "screen-" + I))
+  // 地下通道的屏幕 key 是 `underground`（导航里 data-screen="underground"），
+  // 所以容器 id 是 `screen-underground`。另外 `.ug` 是地下内容的根 class，
+  // 两个条件一起用，兼容 id 变化的版本。
+  //
+  // 只放大 [200, 1000]ms 这一段：地下的四个 sleep（250 / 400 / 550 / 900）都在里面，
+  // 而网络超时、存档防抖那些通常是 1s 以上甚至几十秒，不会被误伤。
+  const UNDERGROUND_SPEED = 10000;      // 1 = 关闭
+  const UG_DELAY_MIN = 200;
+  const UG_DELAY_MAX = 1000;
+
+  const origST = window.setTimeout.bind(window);
+  const origSI = window.setInterval.bind(window);
+
+  // 地下画面是否打开 —— 用原始 setInterval 轮询（别用被扭曲过的那个）
+  let ugActive = false;
+  if (UNDERGROUND_SPEED > 1) {
+    origSI(() => {
+      try {
+        ugActive = !!document.querySelector('.screen.active#screen-underground, .screen.active .ug');
+      } catch (e) {
+        ugActive = false;
+      }
+    }, 200);
+  }
+
+  if (TIME_WARP > 1 || UNDERGROUND_SPEED > 1) {
     window.setTimeout = function (fn, delay, ...args) {
-      if (typeof delay === 'number' && delay > 0) delay = delay / TIME_WARP;
+      if (typeof delay === 'number' && delay > 0) {
+        if (ugActive && delay >= UG_DELAY_MIN && delay <= UG_DELAY_MAX) {
+          delay = delay / UNDERGROUND_SPEED;
+        } else {
+          delay = delay / TIME_WARP;
+        }
+      }
       return origST(fn, delay, ...args);
     };
     window.setInterval = function (fn, delay, ...args) {
@@ -191,8 +246,7 @@ if (!window.__PC_SPEED_INSTALLED__) {
   // 那一刻同步发生）。对策和蛋加速一样 —— 包一层 Object.freeze，在它冻结 CONFIG
   // 的瞬间改掉 UNDERGROUND 里的这三个常量，再交还原函数冻结。
   // 所以这一项**必须在 document-start 运行**才有效（油猴 / 扩展都行）。
-  const UNDERGROUND_SPEED = 10000;   // 1 = 关闭
-
+  // 倍数复用第 0 节里的 UNDERGROUND_SPEED。
   if (UNDERGROUND_SPEED > 1) {
     const scaled = new WeakSet();
     const origFreeze = Object.freeze;
