@@ -1,7 +1,7 @@
 # Poke'Catch Online — 蛋快速孵化
 
 站点：https://pokecatch-online.app/
-目标：把孕育屋的**孵化时间**和**下蛋冷却**加速 **10000 倍**（4 小时 → 约 1.4 秒），并**自动点掉已就绪的蛋**。
+目标：把孕育屋的**孵化时间**和**下蛋冷却**加速 **100000 倍**（4 小时 → 约 0.14 秒），并**自动点掉已就绪的蛋**。
 
 > 返回工具箱索引：[hb-Poke-tool](../../README.md)
 
@@ -88,9 +88,9 @@ function Bt() {
 改脚本开头的常量：
 
 ```js
-const HATCH_SPEED = 10000;  // 孵化时间加速倍数
-const EGG_SPEED = 10000;    // 下蛋冷却加速倍数
-const AUTO_HATCH = true;    // 自动点掉已就绪的蛋
+const HATCH_SPEED = 100000;  // 孵化时间加速倍数
+const EGG_SPEED = 100000;    // 下蛋冷却加速倍数
+const AUTO_HATCH = true;     // 自动点掉已就绪的蛋
 ```
 
 脚本除的是**游戏当前的值**（不是写死 240），所以游戏哪天改了基准也照样对得上：
@@ -100,7 +100,8 @@ const AUTO_HATCH = true;    // 自动点掉已就绪的蛋
 | 1（不加速） | 4 小时 |
 | 100 | 约 2.4 分钟 |
 | 1000 | 约 14.4 秒 |
-| **10000（默认）** | **约 1.44 秒** |
+| 10000 | 约 1.44 秒 |
+| **100000（默认）** | **约 0.14 秒** |
 
 想让下蛋冷却保持原样，把 `EGG_SPEED` 填 `1` 即可；
 想让下蛋没那么频繁，把 `EGG_SPEED` 填 `1000`（14.4 秒）即可。
@@ -114,9 +115,23 @@ const AUTO_HATCH = true;    // 自动点掉已就绪的蛋
 <button class="pen-egg "      data-egg="{uid}" disabled>…</button>  ← 没到时间
 ```
 
-脚本每 150ms 扫一遍 `#pen-eggs .pen-egg.ready` 并点掉 —— 点一下就是孵化
-（游戏内部 `si(uid)`：生成宝可梦、蛋从列表移除、`stats.hatched++`），随后弹的
-图鉴卡点「太棒了！」关掉即可（加速脚本的 `AUTO_CONTINUE` 会自动点）。
+**游戏只在重绘时给 `.ready` 的蛋绑 onclick**
+（`za.querySelectorAll(".pen-egg.ready").forEach(et => et.onclick = () => Te(et))`），
+而重绘的节奏是 5 秒（app 框架 `er(I, 5e3)` → `pensionTick()` → 屏幕 `tick()` → `Ue()`）。
+
+所以脚本每 120ms 扫一遍 `#pen-eggs .pen-egg.ready` 并点掉 —— 点一下就是孵化
+（`Te()` → 服务器 `openEgg` 确认 → 客户端 `hatchEgg`：生成宝可梦、蛋从列表移除、
+`stats.hatched++`），随后弹的图鉴卡点「太棒了！」关掉即可（加速脚本的
+`AUTO_CONTINUE` 会自动点）。
+
+> ⏱ **节奏下限是那 5 秒重绘**：倍率调到多少都不影响它 —— 蛋会「已就绪」，但要等
+> 下一次重绘才被标出来。装了**加速脚本**的话，它的 `TIME_WARP ×10` 会把那个 5 秒
+> 定时器一起缩到 0.5 秒，孵化节奏就跟着上去了。
+
+> 🌐 **孵化要服务器点头**：`Te()` 第一步是 `openEgg` 的服务器调用，服务器确认这蛋
+> 能孵了才会真正孵化。如果服务器那边的存档还没同步（`hatchAt` 还是旧的 4 小时），
+> 会弹「Encore un instant : réessaie dans quelques minutes.」——
+> 看到这条就说明服务器还没同步，等几秒或手动存一次档即可。
 
 > ⚠️ **只点蛋，不碰「Récupérer」**：
 > 孕育屋的住户（拿来配种的那几只）旁边有个「Récupérer」按钮，点了会把它们从
@@ -139,11 +154,13 @@ document.querySelectorAll('#pen-eggs .pen-egg.ready').forEach((b) => { if (!b.di
 
 - 补丁逻辑在页面里实测：模拟游戏的深冻结流程后，`CONFIG.PENSION.HATCH_MIN` 变成 `1`，
   同时 `CONFIG` 与 `CONFIG.PENSION` 依旧被正常冻结（游戏的完整性假设不受影响）；
-- 用同一条迁移公式推算（10000 倍时 `HATCH_MIN` = 240 ÷ 10000 = 0.024 分钟 = 1.44 秒）：
+- 用同一条迁移公式推算（100000 倍时 `HATCH_MIN` = 240 ÷ 100000 = 0.0024 分钟 = 0.144 秒）：
   4 小时前下的蛋 → `hatchAt` 落在 14400 秒前 → **立刻可孵化**；
-  新下的蛋 → 1.44 秒后可孵化；下蛋冷却同样缩到 1.44 秒；
+  新下的蛋 → 0.144 秒后可孵化；下蛋冷却同样缩到 0.144 秒；
 - 自动孵化：脚本只点 `#pen-eggs .pen-egg.ready`（已就绪的蛋），
   不会碰住户旁边的「Récupérer」；
+- 界面结构在真实站点上核对过：`[data-pen-tab="egg"]`（孵化器标签）与
+  `#pen-eggs` 都存在，蛋按钮的 class 确实是 `pen-egg ready` / `pen-egg` + `disabled`；
 - 重复触发冻结不会二次相除（`WeakSet` 去重），倍数不会被越除越小。
 
 ## 文件

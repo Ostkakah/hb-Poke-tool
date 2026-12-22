@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Poke'Catch Online — 蛋 10000 倍速孵化 + 自动孵化
+// @name         Poke'Catch Online — 蛋 100000 倍速孵化 + 自动孵化
 // @namespace    https://github.com/Ostkakah/hb-Poke-tool
-// @version      1.2.0
-// @description  把孕育屋的孵化时间与下蛋冷却加速 10000 倍（4 小时 → 约 1.4 秒），并自动点掉已就绪的蛋
+// @version      1.3.0
+// @description  把孕育屋的孵化时间与下蛋冷却加速 100000 倍（4 小时 → 约 0.14 秒），并自动点掉已就绪的蛋
 // @author       Ostkakah
 // @homepageURL  https://github.com/Ostkakah/hb-Poke-tool
 // @supportURL   https://github.com/Ostkakah/hb-Poke-tool/issues
@@ -21,7 +21,7 @@
  *   CONFIG.PENSION.EGG_MIN   = 240          // 下蛋冷却：240 分钟 = 4 小时
  *
  *   下蛋：  { laidAt: now, hatchAt: now + HATCH_MIN * 60_000 }
- *   是否可孵化：  now >= egg.hatchAt
+ *   是否可孵化：  a.Game.eggReady(egg, now)  →  now >= egg.hatchAt
  *   下蛋冷却：  ws = () => 有可下蛋的家长 ? EGG_MIN * 60_000 : 0
  *
  *   载入时的状态迁移（每次加载都会跑，没有版本门槛）：
@@ -60,9 +60,9 @@
 (() => {
   'use strict';
 
-  // 加速倍数。10000 倍 = 原 240 分钟 ÷ 10000 = 0.024 分钟 ≈ 1.44 秒。
-  const HATCH_SPEED = 10000;  // 孵化时间
-  const EGG_SPEED = 10000;    // 下蛋冷却（想保持原样就填 1；想让下蛋不那么频繁就填 1000）
+  // 加速倍数。100000 倍 = 原 240 分钟 ÷ 100000 = 0.0024 分钟 ≈ 0.144 秒。
+  const HATCH_SPEED = 100000;  // 孵化时间
+  const EGG_SPEED = 100000;    // 下蛋冷却（想保持原样就填 1；想慢一点就填 1000）
 
   const done = new WeakSet();
   const origFreeze = Object.freeze;
@@ -85,29 +85,52 @@
     Object.freeze = patched;
   }
 
-  /* ---------- 自动孵化：点掉已就绪的蛋 ---------- */
+  /* ---------- 自动孵化 ---------- */
   //
-  // 孕育屋（pension）的蛋是这样渲染的：
+  // 孕育屋（pension）的孵化器是这样工作的：
   //
-  //   <button class="pen-egg ready" data-egg="{uid}">…</button>   ← 已就绪，可点
-  //   <button class="pen-egg "      data-egg="{uid}" disabled>…</button>  ← 没到时间
+  //   1) 界面重绘时（Ue()），每个蛋渲染成
+  //        <button class="pen-egg ready" data-egg="{uid}">…</button>   ← 已就绪
+  //        <button class="pen-egg "      data-egg="{uid}" disabled>…</button>  ← 没到时间
+  //      并且**只给 .ready 的蛋**绑上 onclick：
+  //        za.querySelectorAll(".pen-egg.ready").forEach(et => et.onclick = () => Te(et))
   //
-  // 点了「已就绪」的蛋 = 孵化（游戏内部函数 si(uid)：生成宝可梦、蛋从列表移除、
-  // 统计 hatched++），然后弹一张图鉴卡让你点「太棒了！」。
+  //   2) Te() 先问服务器：E.openEgg(uid) —— 服务器确认这蛋能孵了，才继续
+  //      E.hatchEgg(uid)（客户端生成宝可梦、蛋出列表、stats.hatched++）。
+  //      服务器说还早的话会弹「Encore un instant : réessaie dans quelques minutes.」
+  //
+  //   3) 界面重绘的节奏是 5 秒（app 框架 er(I, 5e3) → pensionTick() → 屏幕 tick() → Ue()），
+  //      所以即使 HATCH_MIN 调到 0.14 秒，也要等下一次重绘，蛋才会被标成 ready、
+  //      才会绑上 onclick。**这是这个机制的下限**：5 秒（装了加速脚本的 TIME_WARP ×10
+  //      的话，那个 5 秒定时器会缩到 0.5 秒）。
+  //
+  // 所以这个脚本只做一件事：看到 ready 的蛋就点掉。
   //
   // ⚠️ **只点蛋，不碰「Récupérer」**：
-  //   孕育屋里的住户（拿来配种的那几只）旁边有一个「Récupérer」按钮 ——
+  //   孕育屋里的住户（拿来配种的那几只）旁边有个「Récupérer」按钮 ——
   //   点了会把它们从孕育屋收回电脑，等于拆了你的配种队伍。
-  //   下面的选择器只匹配 .pen-egg.ready，不会碰到它。
+  //   下面的选择器只匹配 .pen-egg，不会碰到它。
   const AUTO_HATCH = true;
-  const AUTO_HATCH_MS = 150;
+  const AUTO_HATCH_MS = 120;
+  const RE_CLICK_MS = 1500;   // 同一颗蛋的最小重试间隔（服务器还没同步时会回错误提示）
+
+  const lastClick = new Map();
+
+  function autoHatch() {
+    const now = Date.now();
+    document.querySelectorAll('#pen-eggs .pen-egg.ready').forEach((b) => {
+      const uid = b.dataset.egg;
+      const last = lastClick.get(uid) || 0;
+      if (b.disabled || now - last < RE_CLICK_MS) return;
+      lastClick.set(uid, now);
+      b.click();
+    });
+  }
 
   if (AUTO_HATCH) {
     setInterval(() => {
       try {
-        document.querySelectorAll('#pen-eggs .pen-egg.ready').forEach((b) => {
-          if (!b.disabled) b.click();
-        });
+        autoHatch();
       } catch (e) {
         // 忽略
       }

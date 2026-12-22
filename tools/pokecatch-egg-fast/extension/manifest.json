@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Poke'Catch 蛋快速孵化",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "把 Poke'Catch Online 孕育屋的孵化时间与下蛋冷却加速 1000 倍（4 小时 → 约 14 秒）。只影响本机浏览器，不碰存档。",
   "icons": {
     "16": "icons/icon16.png",
