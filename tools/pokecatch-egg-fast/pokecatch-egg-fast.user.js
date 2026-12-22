@@ -1,0 +1,86 @@
+// ==UserScript==
+// @name         Poke'Catch Online — 蛋快速孵化
+// @namespace    https://github.com/Ostkakah/hb-Poke-tool
+// @version      1.0.0
+// @description  把孕育屋的孵化时间与下蛋冷却从 4 小时降到 1 分钟（数值可改）
+// @author       Ostkakah
+// @homepageURL  https://github.com/Ostkakah/hb-Poke-tool
+// @supportURL   https://github.com/Ostkakah/hb-Poke-tool/issues
+// @downloadURL  https://raw.githubusercontent.com/Ostkakah/hb-Poke-tool/main/tools/pokecatch-egg-fast/pokecatch-egg-fast.user.js
+// @updateURL    https://raw.githubusercontent.com/Ostkakah/hb-Poke-tool/main/tools/pokecatch-egg-fast/pokecatch-egg-fast.user.js
+// @match        https://pokecatch-online.app/*
+// @match        https://*.pokecatch-online.app/*
+// @run-at       document-start
+// @grant        none
+// ==/UserScript==
+
+/*
+ * 原理（来自 app.2c1dc664ea.js 的反查）：
+ *
+ *   CONFIG.PENSION.HATCH_MIN = 240          // 孵化时间：240 分钟 = 4 小时
+ *   CONFIG.PENSION.EGG_MIN   = 240          // 下蛋冷却：240 分钟 = 4 小时
+ *
+ *   下蛋：  { laidAt: now, hatchAt: now + HATCH_MIN * 60_000 }
+ *   是否可孵化：  now >= egg.hatchAt
+ *   下蛋冷却：  ws = () => 有可下蛋的家长 ? EGG_MIN * 60_000 : 0
+ *
+ *   载入时的状态迁移（每次加载都会跑，没有版本门槛）：
+ *     for (const egg of g.pension?.eggs || [])
+ *       if (egg.laidAt != null)
+ *         egg.hatchAt = Math.min(egg.hatchAt, egg.laidAt + PENSION.HATCH_MIN * 60_000)
+ *
+ *   也就是说：**孵化时刻永远等于 laidAt + HATCH_MIN**。
+ *   把 HATCH_MIN 调小，之前下的蛋在下次加载时也会被拉回（甚至立刻变成可孵化状态）。
+ *   EGG_MIN 则是下蛋冷却；不动它的话，蛋是孵得快了，但下一个蛋还得再等 4 小时。
+ *
+ * 障碍：CONFIG 在启动时被深度冻结
+ *     const $a = ["CONFIG", ...];
+ *     function Bt() {
+ *       if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return;   // 本地不封
+ *       const D = xe => { if (xe && typeof xe == "object" && !Object.isFrozen(xe)) {
+ *                            Object.freeze(xe); for (const Se of Object.values(xe)) D(Se); } };
+ *       for (const xe of $a) D(a[xe]);
+ *       ...
+ *     }
+ *
+ * 对策：抢在冻结之前改。包一层 Object.freeze —— 它被调用到 CONFIG 时，
+ *       顺手把 PENSION 里的 HATCH_MIN / EGG_MIN 改成我们想要的分钟数，再交还原函数冻结。
+ *       （写入发生在冻结之前，所以冻结不会把它们改回去；
+ *         CONFIG.PENSION 被递归冻结时值已经改好了。）
+ *
+ * 必须在 document-start 运行：封禁函数 Bt() 是在 bundle 脚本执行时同步调用的
+ *       （IIFE 末尾的 Xa() 里，Xa() 是 async，await 之前的部分同步执行），
+ *       页面加载完再注入就来不及了 —— 所以本工具只提供油猴脚本版。
+ *
+ * 没有改动任何原生函数（Date / performance.now / setTimeout / requestAnimationFrame 都原样），
+ * 也没有碰存档里的任何数据：只是让游戏自己按更短的时间算孵化。
+ */
+
+(() => {
+  'use strict';
+
+  // 孵化所需分钟数（1 = 1 分钟）。改成 0 也能立刻孵化，但进度条会除以 0，
+  // 所以下限保持 1。
+  const HATCH_MINUTES = 1;
+  // 下蛋冷却分钟数（两次下蛋之间的间隔）。想让「下一颗蛋马上能下」就填 1。
+  const EGG_MINUTES = 1;
+
+  const origFreeze = Object.freeze;
+  if (!origFreeze.__pcEggFast) {
+    const patched = function (obj) {
+      try {
+        // CONFIG 是唯一带 PENSION.HATCH_MIN 形状的对象
+        const pen = obj && typeof obj === 'object' ? obj.PENSION : null;
+        if (pen && typeof pen === 'object') {
+          if (typeof pen.HATCH_MIN === 'number') pen.HATCH_MIN = HATCH_MINUTES;
+          if (typeof pen.EGG_MIN === 'number') pen.EGG_MIN = EGG_MINUTES;
+        }
+      } catch (e) {
+        // 忽略：识别不到就按原样冻结
+      }
+      return origFreeze.call(Object, obj);
+    };
+    patched.__pcEggFast = true;
+    Object.freeze = patched;
+  }
+})();

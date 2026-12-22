@@ -1,0 +1,117 @@
+# Poke'Catch Online — 蛋快速孵化
+
+站点：https://pokecatch-online.app/
+目标：把孕育屋的**孵化时间**和**下蛋冷却**从 4 小时降到 1 分钟。
+
+> 返回工具箱索引：[hb-Poke-tool](../../README.md)
+
+## 结论先说
+
+孕育屋的四个小时其实来自 `CONFIG.PENSION` 里的两个常量：
+
+| 常量 | 原值 | 含义 |
+|---|---|---|
+| `HATCH_MIN` | `240`（分钟） | **孵化时间** —— 蛋下好后多久能孵出来 |
+| `EGG_MIN` | `240`（分钟） | **下蛋冷却** —— 两次下蛋之间要隔多久 |
+
+游戏逻辑（`app.2c1dc664ea.js`）：
+
+```js
+// 下蛋
+{ laidAt: now, hatchAt: now + HATCH_MIN * 60_000 }
+
+// 是否可孵化
+const ready = now >= egg.hatchAt;
+
+// 下蛋冷却
+const cool = 有可下蛋的家长 ? EGG_MIN * 60_000 : 0;
+
+// 载入时的状态迁移（每次加载都会跑，没有版本门槛）
+for (const egg of g.pension?.eggs || [])
+  if (egg.laidAt != null)
+    egg.hatchAt = Math.min(egg.hatchAt, egg.laidAt + PENSION.HATCH_MIN * 60_000);
+```
+
+最后那段迁移很关键：**孵化时刻永远等于 `laidAt + HATCH_MIN`**。
+把 `HATCH_MIN` 调小，之前下的蛋在下次加载时也会被拉回 —— 4 小时前下的蛋会立刻变成可孵化状态。
+
+## 障碍与对策
+
+`CONFIG` 在启动时被**深度冻结**：
+
+```js
+const $a = ["CONFIG", "TYPES", ...];
+function Bt() {
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return;   // 本地不封
+  const D = xe => {
+    if (xe && typeof xe == "object" && !Object.isFrozen(xe)) {
+      Object.freeze(xe);
+      for (const Se of Object.values(xe)) D(Se);
+    }
+  };
+  for (const xe of $a) D(a[xe]);
+  ...
+}
+```
+
+对策是**抢在冻结之前改**：包一层 `Object.freeze`，它被调用到 `CONFIG` 时顺手把
+`PENSION.HATCH_MIN` / `PENSION.EGG_MIN` 改掉，再交还原函数冻结。
+写入发生在冻结之前，所以冻结不会把它们改回去；`CONFIG.PENSION` 被递归冻结时值已经改好了。
+
+> ⚠️ **必须 `document-start` 运行。** 封禁函数 `Bt()` 是在 bundle 脚本执行时**同步**调用的
+> （IIFE 末尾的 `Xa()` 里，`Xa()` 是 async，`await` 之前的部分同步执行）。
+> 页面加载完之后再注入就来不及了 —— 所以本工具**只有油猴脚本版**，没有控制台粘贴版。
+
+## 用法
+
+### A. Chrome 扩展（推荐，不想装油猴就选这个）
+
+仓库里带了打包好的扩展，`chrome://extensions/` → 开「开发者模式」→ 「加载已解压的扩展程序」→
+选中 [`extension`](./extension) 文件夹即可。详见 [扩展版说明 →](extension/README.md)。
+
+### B. Tampermonkey / Violentmonkey
+
+1. 装扩展（Tampermonkey 或 Violentmonkey）。
+2. 打开下面这个链接，点「安装」：
+
+   ```
+   https://raw.githubusercontent.com/Ostkakah/hb-Poke-tool/main/tools/pokecatch-egg-fast/pokecatch-egg-fast.user.js
+   ```
+
+3. **刷新** https://pokecatch-online.app/ ，进孕育屋。
+
+刷新那一刻，状态迁移会用新的 `HATCH_MIN` 重算每颗蛋的孵化时刻：
+原来要 4 小时的蛋会立刻变成「可孵化」，点一下就出来。
+
+### 调整数值
+
+改脚本开头的两个常量：
+
+```js
+const HATCH_MINUTES = 1;   // 孵化时间（分钟）
+const EGG_MINUTES = 1;     // 下蛋冷却（分钟）
+```
+
+想「蛋一下就孵出来」就填 `1`（不建议填 `0`：进度条是 `(now - laidAt) / (hatchAt - laidAt)`，
+`hatchAt === laidAt` 会除以 0）。想让下蛋冷却保持原样，把 `EGG_MINUTES` 填 `240` 即可。
+
+## 已知副作用
+
+- 蛋会很快孵出来，孕育屋基本变成「无限下蛋 → 秒孵」；原本 4 小时一颗的产出节奏没有了。
+- 孵出来的宝可梦仍按游戏原本的规则随机（`SHINY_RATE: 1/512` 等），脚本没有改动任何抽卡概率。
+- `EGG_MIN` 同时影响「下一颗蛋的进度条」（`egg / eggGoal`）：游戏在检测到目标值变化时会按比例
+  重算进度（`y.egg = Math.min(y.egg * newGoal / oldGoal, newGoal)`），所以进度条不会卡住或错乱。
+- 存档里的 `laidAt` / `hatchAt` 时间戳由游戏自己写，脚本没有直接改存档内容。
+
+## 已验证
+
+- 补丁逻辑在页面里实测：模拟游戏的深冻结流程后，`CONFIG.PENSION.HATCH_MIN` 变成 `1`，
+  同时 `CONFIG` 与 `CONFIG.PENSION` 依旧被正常冻结（游戏的完整性假设不受影响）；
+- 用同一条迁移公式推算：4 小时前下的蛋 → `hatchAt` 落在 239 分钟前 → **立刻可孵化**；
+  新下的蛋 → 1 分钟后可孵化。
+
+## 文件
+
+| 文件 | 说明 |
+|---|---|
+| `pokecatch-egg-fast.user.js` | Tampermonkey / Violentmonkey 脚本（唯一可用的形式） |

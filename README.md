@@ -17,6 +17,7 @@
 | 工具 | 一句话说明 | 效果 | 详情 |
 | :-- | :-- | :-- | :-- |
 | **Poke'Catch 加速** | 把游戏自带的 `×1 / ×3` 速度上限提到 **×1000000**，1 – 1000000 倍任意可调 | 战斗动画与探索节奏同步加速 | [查看文档 →](tools/pokecatch-speed/README.md) |
+| **Poke'Catch 蛋快速孵化** | 把孕育屋的孵化时间与下蛋冷却从 **4 小时**降到 **1 分钟** | 蛋秒孵，下蛋不再排队 | [查看文档 →](tools/pokecatch-egg-fast/README.md) |
 
 > 每个工具都是独立目录，互不影响，可以单独取用。
 
@@ -64,6 +65,30 @@
 
 ---
 
+### Poke'Catch 蛋快速孵化
+
+孕育屋的四个小时来自 `CONFIG.PENSION` 里的两个常量：`HATCH_MIN: 240`（孵化时间）和
+`EGG_MIN: 240`（下蛋冷却）。这个工具把两个都降到 1 分钟。
+
+**方式一：Chrome 扩展（推荐）**
+
+`chrome://extensions/` → 开「开发者模式」→ 「加载已解压的扩展程序」→ 选中
+[`tools/pokecatch-egg-fast/extension`](tools/pokecatch-egg-fast/extension) 文件夹。
+
+**方式二：油猴脚本**
+
+```
+https://raw.githubusercontent.com/Ostkakah/hb-Poke-tool/main/tools/pokecatch-egg-fast/pokecatch-egg-fast.user.js
+```
+
+装好后**刷新**游戏页面进孕育屋：之前下的蛋会立刻变成可孵化状态，点一下就出来；
+新下的蛋 1 分钟就孵好，下蛋冷却也只剩 1 分钟。
+
+> ⚠️ 这个工具**必须 `document-start` 运行**（扩展和油猴脚本都满足）——
+> 游戏在启动时会深度冻结配置，加载完再注入就来不及了，所以没有免安装版。
+
+---
+
 ## 目录结构
 
 ```
@@ -71,16 +96,26 @@
 ├── README.md                       # 你正在看的这份
 ├── .gitattributes / .gitignore
 └── tools/
-    └── pokecatch-speed/            # Poke'Catch 加速
+    ├── pokecatch-speed/            # Poke'Catch 加速
+    │   ├── README.md               # 详细文档：原理、安装、验证、坑
+    │   ├── pokecatch-speed.user.js # 油猴脚本（主交付物）
+    │   ├── console-snippet.js      # 控制台粘贴版（免安装）
+    │   └── extension/              # Chrome 扩展版（同一份逻辑）
+    │       ├── manifest.json
+    │       ├── speed.js            # 由 build.mjs 自动生成，勿手改
+    │       ├── inject.js           # 兜底注入
+    │       ├── build.mjs           # 从 .user.js 重新生成 speed.js
+    │       ├── make-icons.mjs      # 重新生成图标
+    │       └── icons/
+    └── pokecatch-egg-fast/         # Poke'Catch 蛋快速孵化
         ├── README.md               # 详细文档：原理、安装、验证、坑
-        ├── pokecatch-speed.user.js # 油猴脚本（主交付物）
-        ├── console-snippet.js      # 控制台粘贴版（免安装）
+        ├── pokecatch-egg-fast.user.js # 油猴脚本（主交付物）
         └── extension/              # Chrome 扩展版（同一份逻辑）
             ├── manifest.json
-            ├── speed.js            # 由 build.mjs 自动生成，勿手改
-            ├── inject.js           # 兜底注入
-            ├── build.mjs           # 从 .user.js 重新生成 speed.js
-            ├── make-icons.mjs      # 重新生成图标
+            ├── egg.js               # 由 build.mjs 自动生成，勿手改
+            ├── inject.js            # 兜底注入
+            ├── build.mjs            # 从 .user.js 重新生成 egg.js
+            ├── make-icons.mjs       # 重新生成图标
             └── icons/
 ```
 
@@ -88,10 +123,12 @@
 
 ## 共同约定
 
-- **不改动任何原生计时函数。** 脚本只碰 `Array.prototype` 上的两个方法，外加
+- **不改动任何原生计时函数。** 加速脚本只碰 `Array.prototype` 上的两个方法，外加
   `Element.prototype.animate`（把写死的动画时长也按倍数缩放），
   不动 `Date` / `Date.now` / `performance.now` / `setTimeout` / `setInterval` /
   `requestAnimationFrame`，因此目标站点内建的防篡改自检不会记录到任何痕迹。
+- **蛋加速脚本只包了一层 `Object.freeze`**（在游戏冻结配置的那一刻把孵化时长改小），
+  同样不碰任何计时函数，也不直接改存档里的时间戳。
 - **不碰目标站点的数据。** 所有改动都发生在浏览器本地，不读写站点的存档、不伪造任何请求。
 - **版本号写在脚本头部**（`@version`），油猴会自动检查更新（仓库里已配好 `@updateURL`）。
 
