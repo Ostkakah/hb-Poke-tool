@@ -44,7 +44,7 @@ const s = JSON.parse(localStorage.getItem('gachamon-save-v1') || '{}');
 ## 卸载 / 改时长
 
 - **卸载**：回到 `chrome://extensions/`，点这个扩展卡片上的「移除」；
-- **改倍数**：编辑 `../pokecatch-egg-fast.user.js` 里的 `HATCH_SPEED` / `EGG_SPEED`（默认 1000），
+- **改倍数**：编辑 `../pokecatch-egg-fast.user.js` 里的 `HATCH_SPEED` / `EGG_SPEED`（默认 10000）与 `AUTO_HATCH`（自动孵化开关），
   然后在这个文件夹里跑 `node build.mjs`（会重新生成 `egg.js` 并同步 `manifest.json` 的版本号），
   回到 `chrome://extensions/` 点这个扩展卡片上的 **「重新加载 / Reload」** 即可。
 

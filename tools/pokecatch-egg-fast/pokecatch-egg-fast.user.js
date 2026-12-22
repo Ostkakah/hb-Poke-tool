@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Poke'Catch Online — 蛋 1000 倍速孵化
+// @name         Poke'Catch Online — 蛋 10000 倍速孵化 + 自动孵化
 // @namespace    https://github.com/Ostkakah/hb-Poke-tool
-// @version      1.1.0
-// @description  把孕育屋的孵化时间与下蛋冷却加速 1000 倍（4 小时 → 约 14 秒）
+// @version      1.2.0
+// @description  把孕育屋的孵化时间与下蛋冷却加速 10000 倍（4 小时 → 约 1.4 秒），并自动点掉已就绪的蛋
 // @author       Ostkakah
 // @homepageURL  https://github.com/Ostkakah/hb-Poke-tool
 // @supportURL   https://github.com/Ostkakah/hb-Poke-tool/issues
@@ -60,9 +60,9 @@
 (() => {
   'use strict';
 
-  // 加速倍数。1000 倍 = 原 240 分钟 ÷ 1000 = 0.24 分钟 ≈ 14.4 秒。
-  const HATCH_SPEED = 1000;  // 孵化时间
-  const EGG_SPEED = 1000;    // 下蛋冷却（想保持原样就填 1）
+  // 加速倍数。10000 倍 = 原 240 分钟 ÷ 10000 = 0.024 分钟 ≈ 1.44 秒。
+  const HATCH_SPEED = 10000;  // 孵化时间
+  const EGG_SPEED = 10000;    // 下蛋冷却（想保持原样就填 1；想让下蛋不那么频繁就填 1000）
 
   const done = new WeakSet();
   const origFreeze = Object.freeze;
@@ -83,5 +83,34 @@
     };
     patched.__pcEggFast = true;
     Object.freeze = patched;
+  }
+
+  /* ---------- 自动孵化：点掉已就绪的蛋 ---------- */
+  //
+  // 孕育屋（pension）的蛋是这样渲染的：
+  //
+  //   <button class="pen-egg ready" data-egg="{uid}">…</button>   ← 已就绪，可点
+  //   <button class="pen-egg "      data-egg="{uid}" disabled>…</button>  ← 没到时间
+  //
+  // 点了「已就绪」的蛋 = 孵化（游戏内部函数 si(uid)：生成宝可梦、蛋从列表移除、
+  // 统计 hatched++），然后弹一张图鉴卡让你点「太棒了！」。
+  //
+  // ⚠️ **只点蛋，不碰「Récupérer」**：
+  //   孕育屋里的住户（拿来配种的那几只）旁边有一个「Récupérer」按钮 ——
+  //   点了会把它们从孕育屋收回电脑，等于拆了你的配种队伍。
+  //   下面的选择器只匹配 .pen-egg.ready，不会碰到它。
+  const AUTO_HATCH = true;
+  const AUTO_HATCH_MS = 150;
+
+  if (AUTO_HATCH) {
+    setInterval(() => {
+      try {
+        document.querySelectorAll('#pen-eggs .pen-egg.ready').forEach((b) => {
+          if (!b.disabled) b.click();
+        });
+      } catch (e) {
+        // 忽略
+      }
+    }, AUTO_HATCH_MS);
   }
 })();
