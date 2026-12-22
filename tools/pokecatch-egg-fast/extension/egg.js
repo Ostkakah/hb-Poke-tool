@@ -1,5 +1,5 @@
 /* 由 build.mjs 从 pokecatch-egg-fast.user.js 自动生成，请不要手改。
- * 源文件：tools/pokecatch-egg-fast/pokecatch-egg-fast.user.js  (v1.4.0)
+ * 源文件：tools/pokecatch-egg-fast/pokecatch-egg-fast.user.js  (v1.5.0)
  */
 if (!window.__PC_EGG_INSTALLED__) {
   window.__PC_EGG_INSTALLED__ = true;
@@ -100,8 +100,8 @@ if (!window.__PC_EGG_INSTALLED__) {
   //   点了会把它们从孕育屋收回电脑，等于拆了你的配种队伍。
   //   下面的选择器只匹配 .pen-egg，不会碰到它。
   const AUTO_HATCH = true;
-  const AUTO_HATCH_MS = 120;
-  const RE_CLICK_MS = 1500;   // 同一颗蛋的最小重试间隔（服务器还没同步时会回错误提示）
+  const AUTO_HATCH_MS = 60;
+  const RE_CLICK_MS = 1200;   // 同一颗蛋的最小重试间隔（服务器还没同步时会回错误提示）
 
   const lastClick = new Map();
 
@@ -113,6 +113,8 @@ if (!window.__PC_EGG_INSTALLED__) {
       if (b.disabled || now - last < RE_CLICK_MS) return;
       lastClick.set(uid, now);
       b.click();
+      hatchCount++;
+      updateBadge();
     });
   }
 
@@ -129,14 +131,17 @@ if (!window.__PC_EGG_INSTALLED__) {
   /* ---------- 版本徽章 ---------- */
   //
   // 扩展和油猴都要手动更新/重新加载，光看「有没有变快」根本分不清
-  // 是「没生效」还是「跑的是旧版」。这个角标直接告诉你**这个页面实际跑的是哪一版**。
+  // 是「没生效」还是「跑的是旧版」。这个角标直接告诉你**这个页面实际跑的是哪一版**，
+  // 顺便告诉你自动孵化点了多少下 —— 一眼就能看出它在不在干活。
   const TOOL_LABEL = '蛋加速';
-  const TOOL_VERSION = '1.4.0';
+  const TOOL_VERSION = '1.5.0';
+
+  let hatchCount = 0;
 
   function showBadge() {
     try {
       const reg = (window.__PC_TOOLS__ = window.__PC_TOOLS__ || {});
-      reg[TOOL_LABEL] = 'v' + TOOL_VERSION;
+      reg[TOOL_LABEL] = 'v' + TOOL_VERSION + (hatchCount ? ' · 自动点' + hatchCount : '');
       let el = document.getElementById('pc-tools-badge');
       if (!el) {
         el = document.createElement('div');
@@ -162,6 +167,11 @@ if (!window.__PC_EGG_INSTALLED__) {
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', showBadge, { once: true });
   } else {
+    showBadge();
+  }
+
+  // 自动孵化点了蛋之后刷新角标上的计数
+  function updateBadge() {
     showBadge();
   }
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poke'Catch Online — 蛋 100000 倍速孵化 + 自动孵化
 // @namespace    https://github.com/Ostkakah/hb-Poke-tool
-// @version      1.4.0
+// @version      1.5.0
 // @description  把孕育屋的孵化时间与下蛋冷却加速 100000 倍（4 小时 → 约 0.14 秒），并自动点掉已就绪的蛋
 // @author       Ostkakah
 // @homepageURL  https://github.com/Ostkakah/hb-Poke-tool
@@ -111,8 +111,8 @@
   //   点了会把它们从孕育屋收回电脑，等于拆了你的配种队伍。
   //   下面的选择器只匹配 .pen-egg，不会碰到它。
   const AUTO_HATCH = true;
-  const AUTO_HATCH_MS = 120;
-  const RE_CLICK_MS = 1500;   // 同一颗蛋的最小重试间隔（服务器还没同步时会回错误提示）
+  const AUTO_HATCH_MS = 60;
+  const RE_CLICK_MS = 1200;   // 同一颗蛋的最小重试间隔（服务器还没同步时会回错误提示）
 
   const lastClick = new Map();
 
@@ -124,6 +124,8 @@
       if (b.disabled || now - last < RE_CLICK_MS) return;
       lastClick.set(uid, now);
       b.click();
+      hatchCount++;
+      updateBadge();
     });
   }
 
@@ -140,14 +142,17 @@
   /* ---------- 版本徽章 ---------- */
   //
   // 扩展和油猴都要手动更新/重新加载，光看「有没有变快」根本分不清
-  // 是「没生效」还是「跑的是旧版」。这个角标直接告诉你**这个页面实际跑的是哪一版**。
+  // 是「没生效」还是「跑的是旧版」。这个角标直接告诉你**这个页面实际跑的是哪一版**，
+  // 顺便告诉你自动孵化点了多少下 —— 一眼就能看出它在不在干活。
   const TOOL_LABEL = '蛋加速';
-  const TOOL_VERSION = '1.4.0';
+  const TOOL_VERSION = '1.5.0';
+
+  let hatchCount = 0;
 
   function showBadge() {
     try {
       const reg = (window.__PC_TOOLS__ = window.__PC_TOOLS__ || {});
-      reg[TOOL_LABEL] = 'v' + TOOL_VERSION;
+      reg[TOOL_LABEL] = 'v' + TOOL_VERSION + (hatchCount ? ' · 自动点' + hatchCount : '');
       let el = document.getElementById('pc-tools-badge');
       if (!el) {
         el = document.createElement('div');
@@ -173,6 +178,11 @@
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', showBadge, { once: true });
   } else {
+    showBadge();
+  }
+
+  // 自动孵化点了蛋之后刷新角标上的计数
+  function updateBadge() {
     showBadge();
   }
 

@@ -133,8 +133,10 @@ https://raw.githubusercontent.com/Ostkakah/hb-Poke-tool/main/tools/pokecatch-egg
 
 ```
 加速 v1.11.0
-蛋加速 v1.4.0
+蛋加速 v1.5.0 · 自动点12
 ```
+
+蛋加速那行后面的「自动点 N」是自动孵化点了多少下 —— 数字不动就说明它在跑但没点到东西。
 
 点一下角标可以把它隐藏。角标上的版本对不上，就是没更新成功。
 

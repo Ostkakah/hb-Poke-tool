@@ -119,7 +119,7 @@ const AUTO_HATCH = true;     // 自动点掉已就绪的蛋
 （`za.querySelectorAll(".pen-egg.ready").forEach(et => et.onclick = () => Te(et))`），
 而重绘的节奏是 5 秒（app 框架 `er(I, 5e3)` → `pensionTick()` → 屏幕 `tick()` → `Ue()`）。
 
-所以脚本每 120ms 扫一遍 `#pen-eggs .pen-egg.ready` 并点掉 —— 点一下就是孵化
+所以脚本每 60ms 扫一遍 `#pen-eggs .pen-egg.ready` 并点掉 —— 点一下就是孵化
 （`Te()` → 服务器 `openEgg` 确认 → 客户端 `hatchEgg`：生成宝可梦、蛋从列表移除、
 `stats.hatched++`），随后弹的图鉴卡点「太棒了！」关掉即可（加速脚本的
 `AUTO_CONTINUE` 会自动点）。
@@ -147,8 +147,11 @@ document.querySelectorAll('#pen-eggs .pen-egg.ready').forEach((b) => { if (!b.di
 页面**左下角**有个角标，写着这个页面实际加载的版本：
 
 ```
-蛋加速 v1.4.0
+蛋加速 v1.5.0 · 自动点12
 ```
+
+后半段的「自动点 N」是**自动孵化点了多少下**（点 ≠ 一定孵成功，服务器可能拒绝，
+那种情况会弹「Encore un instant…」并在下个周期重试）。数字不动说明自动孵化没在跑。
 
 - 角标显示 `v1.4.0` → 跑的是最新版，孵化时间 0.144 秒；
 - 显示更旧的版本 → 没更新成功：扩展要点「重新加载 / Reload」，油猴建议**删掉旧脚本重新装**
@@ -169,7 +172,8 @@ document.querySelectorAll('#pen-eggs .pen-egg.ready').forEach((b) => { if (!b.di
 - 用同一条迁移公式推算（100000 倍时 `HATCH_MIN` = 240 ÷ 100000 = 0.0024 分钟 = 0.144 秒）：
   4 小时前下的蛋 → `hatchAt` 落在 14400 秒前 → **立刻可孵化**；
   新下的蛋 → 0.144 秒后可孵化；下蛋冷却同样缩到 0.144 秒；
-- 自动孵化：脚本只点 `#pen-eggs .pen-egg.ready`（已就绪的蛋），
+- 自动孵化：在真实页面上用假的「就绪蛋」按钮验过 —— 就绪的会被点掉，没到时间的
+  （`disabled`）不会被点，无报错；同一颗蛋 1.2 秒内不重复点（服务器没同步时会回错误提示）；
   不会碰住户旁边的「Récupérer」；
 - 界面结构在真实站点上核对过：`[data-pen-tab="egg"]`（孵化器标签）与
   `#pen-eggs` 都存在，蛋按钮的 class 确实是 `pen-egg ready` / `pen-egg` + `disabled`；
