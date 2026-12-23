@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poke'Catch Online — 地下通道无限次数
 // @namespace    https://github.com/Ostkakah/hb-Poke-tool
-// @version      1.1.0
+// @version      1.2.0
 // @description  解除地下通道（Souterrain）每天 8 次的次数限制，打完自动重置剩余次数，可以一直打
 // @author       Ostkakah
 // @homepageURL  https://github.com/Ostkakah/hb-Poke-tool
@@ -202,6 +202,9 @@
     get state() { return state; },
     get resets() { return resets; },
     get fetchPatched() { return !!(window.fetch && window.fetch.__pcUnder); },
+    get pilotEnabled() { return PILOT.enabled; },
+    set pilotEnabled(v) { PILOT.enabled = !!v; showBadge(); renderToggle(); },
+    get pilotState() { return PILOT.state; },
     resetDailyQuota,
   };
 
@@ -235,7 +238,8 @@
   const AUTO_PILOT_MS = 400;
   const PILOT_BAY = '0';
 
-  const PILOT = { runs: 0, state: '待命', optimized: false };
+  // enabled 可以用左下角的开关随时切换（只影响自动航行，不影响别的加速）
+  const PILOT = { runs: 0, state: '待命', optimized: false, enabled: AUTO_PILOT };
 
   function pilotTick() {
     // ── 挡路的弹窗 ──
@@ -304,6 +308,7 @@
   }
 
   function pilotLoop() {
+    if (!PILOT.enabled) { PILOT.state = '已暂停'; return; }
     try {
       // 地下画面没开 → 先切过去（战斗中的时候不动，免得打断战斗）
       if (AUTO_OPEN_SCREEN && !document.querySelector('.screen.active#screen-underground')) {
@@ -324,14 +329,63 @@
     setInterval(pilotLoop, AUTO_PILOT_MS);
   }
 
-  /* ═══════════ 5. 版本角标 ═══════════ */
+
+  /* ═══════════ 5. 左下角的开关 ═══════════ */
+  //
+  // 「自动航行」开关：点一下开 / 关，**只管自动航行这一件事**，
+  // 速度倍率、时间扭曲、自动继续、蛋加速、配额清零全都照常跑。
+  //
+  // 单独做成一个元素（不塞进 #pc-tools-badge）——那个角标是三个脚本共用的，
+  // 每个人都会重写它的 textContent，塞进去会被别的脚本冲掉。
+
+  function renderToggle() {
+    const el = document.getElementById('pc-auto-toggle');
+    if (!el) return;
+    const on = PILOT.enabled;
+    el.textContent = on ? '■ 自动航行：开' : '□ 自动航行：关';
+    el.title = '点一下切换自动刷地下通道（不影响其它加速功能）';
+    el.style.color = on ? '#9fe8ff' : '#7b8798';
+    el.style.borderColor = on ? 'rgba(150,230,255,.45)' : 'rgba(150,230,255,.18)';
+    el.style.background = on ? 'rgba(8,12,22,.82)' : 'rgba(8,12,22,.5)';
+    // 共享角标往上挪一点，别被这个开关挡住
+    const badge = document.getElementById('pc-tools-badge');
+    if (badge) badge.style.bottom = '32px';
+  }
+
+  function ensureToggle() {
+    let el = document.getElementById('pc-auto-toggle');
+    if (!el) {
+      el = document.createElement('button');
+      el.id = 'pc-auto-toggle';
+      el.type = 'button';
+      el.style.cssText = [
+        'position:fixed', 'left:6px', 'bottom:6px', 'z-index:2147483001',
+        'font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace',
+        'color:#9fe8ff', 'background:rgba(8,12,22,.72)',
+        'border:1px solid rgba(150,230,255,.22)', 'border-radius:6px',
+        'padding:3px 7px', 'cursor:pointer', 'opacity:.7',
+        'white-space:pre', 'user-select:none',
+      ].join(';');
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        PILOT.enabled = !PILOT.enabled;
+        PILOT.state = PILOT.enabled ? '待命' : '已暂停';
+        renderToggle();
+        showBadge();
+      });
+      (document.body || document.documentElement).appendChild(el);
+    }
+    renderToggle();
+  }
+
+  /* ═══════════ 6. 版本角标 ═══════════ */
   //
   // 扩展和油猴都要手动更新/重新加载，光看「次数有没有变」分不清是「没生效」
   // 还是「跑的是旧版」。这个角标直接告诉你**这个页面实际跑的是哪一版**，
   // 外加已经帮你重置了几次。
 
   const TOOL_LABEL = '地下通道';
-  const TOOL_VERSION = '1.1.0';
+  const TOOL_VERSION = '1.2.0';
 
   function showBadge() {
     try {
@@ -339,7 +393,7 @@
       const bits = ['v' + TOOL_VERSION];
       if (UNLIMITED_RUNS) bits.push('已重置 ' + resets + ' 次');
       if (BYPASS_SERVER_LIMIT) bits.push('服务端已绕');
-      if (AUTO_PILOT) bits.push('自动航行 ' + PILOT.runs + ' 趟 · ' + PILOT.state);
+      if (AUTO_PILOT) bits.push('自动航行 ' + (PILOT.enabled ? '开' : '关') + ' · ' + PILOT.runs + ' 趟 · ' + PILOT.state);
       reg[TOOL_LABEL] = bits.join(' · ');
       let el = document.getElementById('pc-tools-badge');
       if (!el) {
@@ -354,7 +408,11 @@
           'white-space:pre', 'user-select:none',
         ].join(';');
         el.title = '点击隐藏；这是当前页面实际加载的脚本版本';
-        el.addEventListener('click', () => el.remove());
+        el.addEventListener('click', () => {
+          el.remove();
+          const t = document.getElementById('pc-auto-toggle');
+          if (t) t.remove();
+        });
         (document.body || document.documentElement).appendChild(el);
       }
       el.textContent = Object.keys(reg).sort().map((k) => k + ' ' + reg[k]).join('\n');
@@ -370,5 +428,6 @@
   }
 
   setInterval(showBadge, 1000);
+  setInterval(ensureToggle, 1000);
 
 })();
