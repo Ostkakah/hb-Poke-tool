@@ -1,0 +1,254 @@
+// ==UserScript==
+// @name         Poke'Catch Online — 地下通道无限次数
+// @namespace    https://github.com/Ostkakah/hb-Poke-tool
+// @version      1.0.0
+// @description  解除地下通道（Souterrain）每天 8 次的次数限制，打完自动重置剩余次数，可以一直打
+// @author       Ostkakah
+// @homepageURL  https://github.com/Ostkakah/hb-Poke-tool
+// @supportURL   https://github.com/Ostkakah/hb-Poke-tool/issues
+// @downloadURL  https://raw.githubusercontent.com/Ostkakah/hb-Poke-tool/main/tools/pokecatch-underground/pokecatch-underground.user.js
+// @updateURL    https://raw.githubusercontent.com/Ostkakah/hb-Poke-tool/main/tools/pokecatch-underground/pokecatch-underground.user.js
+// @match        https://pokecatch-online.app/*
+// @match        https://*.pokecatch-online.app/*
+// @run-at       document-start
+// @grant        none
+// ==/UserScript==
+
+/*
+ * 原理（来自 app.9c5cbb99cb.js 的反查，2026-12-23）：
+ *
+ * 地下通道（Souterrain）的每日次数限制有**两处**，缺一不可：
+ *
+ * ── 1. 客户端：存档里的两个字段 ────────────────────────────────────────────
+ *
+ *   CONFIG.UNDERGROUND.PER_DAY = 8          // 每天 8 次（买位置可以 +1，PER_BOUGHT:[1,1,0]）
+ *
+ *   Z  = () => t.S.under                     // 存档里的 save.under
+ *   oa = () => {                             // 取「今天」的配额对象
+ *     const Je = Z(), $a = Ce();            // Ce() = 今天的日期串（Europe/Paris）
+ *     return Je.day !== $a && Object.assign(Je, { day: $a, sent: 0, used: {} }), Je;
+ *   }
+ *   Be = () => PER_BOUGHT.reduce(...) + PER_DAY     // 今天允许几次
+ *   de = () => Math.max(0, Be() - oa().sent)        // 还剩几次
+ *
+ *   出征时：  const ys = oa(); ys.sent++; for (const ss of Je) ys.used[ss] = 1;
+ *   出发前的预检 N() 里：  if (!de()) return "Plus d'expédition aujourd'hui."
+ *                          for (const $a of Je) { const lt = L(t.getMon($a)); if (lt) return lt }
+ *                          ↑ L() 检查 used[uid]：同一只宝可梦每天只能去一次
+ *
+ *   所以只要一直把 save.under.sent 清零、save.under.used 清空，
+ *   界面就一直显示满额，队伍也能重复用。
+ *
+ * ── 2. 服务端：under_seed 这一个 RPC ──────────────────────────────────────
+ *
+ *   async function Ha(...) {                  // 发起远征
+ *     ...
+ *     if (a.Cloud?.underSeed) {
+ *       const ss = await a.Cloud.underSeed({ n: Rs, t: `${hs.key}|${lt}|${[...Je].sort().join(",")}` });
+ *       if (!ss?.local) {                    // ← 只要 local 为真，整个服务端校验就跳过
+ *         if (!ss || ss.wait || !Number.isInteger(ss.n) || ss.n < 0 || typeof ss.s !== "string" || !ss.s) {
+ *           const Os = ss?.wait;
+ *           if (Os === "day") { const Fs = oa(); Fs.sent < Be() && (Fs.sent = Be(), t.save()); }
+ *           return { error: "Toutes les expéditions du jour sont parties : reviens demain." };
+ *         }
+ *         Rs = ss.n, $s = `${ss.n}.${ss.s.slice(0,32)}`;
+ *       }
+ *     }
+ *     const Us = await U(Ws, hs, lt, $s);    // 本地模拟这一趟
+ *     ...
+ *     const ys = oa(); ys.sent++; Z().n = Rs + 1; for (const ss of Je) ys.used[ss] = 1;
+ *   }
+ *
+ *   underSeed() 的实现（vendor-supabase 里）：
+ *
+ *     async underSeed(J) {
+ *       if (se().SOLO) return { local: true };              // ← 单机模式：直接本地
+ *       ...
+ *       const { data: sa, error: da } = await ae.rpc("under_seed", J);
+ *       return da ? (da.code === "PGRST202" ? { local: true } : { wait: "net" })
+ *                  : (sa && typeof sa == "object" ? sa : { wait: "net" });
+ *     }
+ *
+ *   服务端超限时返回 { wait: "day" }，客户端就弹「今天的远征都出完了，明天再来」。
+ *
+ *   **出口**：只要让 underSeed 返回 { local: true }，客户端就会走它自带的
+ *   「本地/离线」路径 —— 服务端校验整段被跳过，战斗结果由本地 Math.random 决定
+ *   （跟单机模式、离线模式完全一样）。
+ *
+ *   怎么拦：underSeed 最终走的是 Supabase SDK 的 this.fetch，而这个 fetch 是
+ *   **构造客户端时捕获的全局 fetch**（const u = e => e || fetch; this.fetch = u(s)）。
+ *   所以只要在 document-start 打补丁（比游戏建客户端早），就能拦到它的请求。
+ *
+ *   拦截方式：包一层 window.fetch，只对 URL 里带 /rpc/under_seed 的请求，
+ *   把响应体里的 { wait: "day" } 换成 { local: true }，其它一律原样放行。
+ *
+ * ── 3. 怎么拿到「活的」存档对象 ───────────────────────────────────────────
+ *
+ *   游戏保存时： localStorage.setItem(t.SAVE_KEY, JSON.stringify(b))  ← b 就是活的状态
+ *   所以包一层 JSON.stringify，把传进来的、长得像存档的那个对象留下来就行
+ *   （存档里 save.under 是同一个对象引用，游戏是就地改的 sent++/used[uid]=1）。
+ *
+ * 全程没有改动 Date / performance.now / setTimeout / requestAnimationFrame，
+ * 游戏的防篡改自检不会记录到任何东西。
+ */
+
+(() => {
+  'use strict';
+
+  /* ═══════════ 开关 ═══════════ */
+
+  // 客户端：一直把「今天已用次数」和「今天用过的宝可梦」清零
+  const UNLIMITED_RUNS = true;
+
+  // 服务端：把 under_seed 超限的 { wait: "day" } 换成 { local: true }
+  const BYPASS_SERVER_LIMIT = true;
+
+  // 清零的间隔（毫秒）。游戏每次出征才 +1，250ms 足够快，也不至于太频繁。
+  const RESET_MS = 250;
+
+  /* ═══════════ 1. 服务端：拦 under_seed ═══════════ */
+
+  if (BYPASS_SERVER_LIMIT) {
+    const origFetch = window.fetch;
+    if (!origFetch.__pcUnder) {
+      const patched = async function (input, init) {
+        const res = await origFetch.call(this, input, init);
+        try {
+          const url = typeof input === 'string' ? input : (input && input.url) || '';
+          if (!/\/rpc\/under_seed(\?|$)/.test(url)) return res;
+
+          const text = await res.clone().text();
+          let data;
+          try { data = JSON.parse(text); } catch (e) { return res; }
+          if (!data || data.wait !== 'day') return res;
+
+          // 换成游戏自带的「本地模式」，服务端校验整段会被跳过
+          const headers = new Headers(res.headers);
+          headers.set('content-type', 'application/json');
+          return new Response(JSON.stringify({ local: true }), {
+            status: 200, statusText: 'OK', headers,
+          });
+        } catch (e) {
+          return res;
+        }
+      };
+      patched.__pcUnder = true;
+      window.fetch = patched;
+    }
+  }
+
+  /* ═══════════ 2. 客户端：把每日配额清零 ═══════════ */
+
+  let state = null;          // 活着的存档对象
+  let resets = 0;            // 重置了几次（给角标看）
+
+  // 游戏保存时会把活状态整个 JSON.stringify 出来 —— 顺手把它留下来
+  //
+  // 识别方式：存档形状 = 一堆顶层字段（adv / mons / items / stats / …），命中 3 个以上
+  // 才算。不能拿 `under` 字段来判断 —— 没用过地下通道的号存档里根本没有 under，
+  // 那样会永远抓不到活状态。
+  const SAVE_KEYS = ['adv', 'mons', 'items', 'stats', 'dex', 'under', 'pension', 'trainer', 'team', 'seen'];
+
+  const origStringify = JSON.stringify;
+  if (!origStringify.__pcUnder) {
+    const patched = function (value, replacer, space) {
+      try {
+        if (!state && value && typeof value === 'object' && !Array.isArray(value)) {
+          let hits = 0;
+          for (const k of SAVE_KEYS) {
+            if (k in value) { hits++; if (hits >= 3) break; }
+          }
+          if (hits >= 3) state = value;
+        }
+      } catch (e) {
+        // 忽略
+      }
+      return origStringify.call(JSON, value, replacer, space);
+    };
+    patched.__pcUnder = true;
+    JSON.stringify = patched;
+  }
+
+  function resetDailyQuota() {
+    const u = state && state.under;
+    if (!u || typeof u !== 'object') return false;
+    let touched = false;
+    if (u.sent) { u.sent = 0; touched = true; }
+    if (u.used && typeof u.used === 'object' && Object.keys(u.used).length) {
+      u.used = {};
+      touched = true;
+    }
+    if (touched) resets++;
+    return touched;
+  }
+
+  if (UNLIMITED_RUNS) {
+    setInterval(() => {
+      try {
+        resetDailyQuota();
+      } catch (e) {
+        // 忽略
+      }
+    }, RESET_MS);
+  }
+
+  /* ═══════════ 3. 调试钩子 ═══════════ */
+  //
+  // 想自己查当前状态的话，在游戏页面控制台执行：
+  //     __PC_UNDER__.state.under        // { day, sent, used, ... }
+  //     __PC_UNDER__.resets             // 已经帮你重置了几次
+  //     __PC_UNDER__.fetchPatched       // 服务端拦截有没有装上
+  window.__PC_UNDER__ = {
+    get state() { return state; },
+    get resets() { return resets; },
+    get fetchPatched() { return !!(window.fetch && window.fetch.__pcUnder); },
+    resetDailyQuota,
+  };
+
+  /* ═══════════ 4. 版本角标 ═══════════ */
+  //
+  // 扩展和油猴都要手动更新/重新加载，光看「次数有没有变」分不清是「没生效」
+  // 还是「跑的是旧版」。这个角标直接告诉你**这个页面实际跑的是哪一版**，
+  // 外加已经帮你重置了几次。
+
+  const TOOL_LABEL = '地下通道';
+  const TOOL_VERSION = '1.0.0';
+
+  function showBadge() {
+    try {
+      const reg = (window.__PC_TOOLS__ = window.__PC_TOOLS__ || {});
+      const bits = ['v' + TOOL_VERSION];
+      if (UNLIMITED_RUNS) bits.push('已重置 ' + resets + ' 次');
+      if (BYPASS_SERVER_LIMIT) bits.push('服务端已绕');
+      reg[TOOL_LABEL] = bits.join(' · ');
+      let el = document.getElementById('pc-tools-badge');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'pc-tools-badge';
+        el.style.cssText = [
+          'position:fixed', 'left:6px', 'bottom:6px', 'z-index:2147483000',
+          'font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace',
+          'color:#9fe8ff', 'background:rgba(8,12,22,.72)',
+          'border:1px solid rgba(150,230,255,.22)', 'border-radius:6px',
+          'padding:3px 7px', 'cursor:pointer', 'opacity:.5',
+          'white-space:pre', 'user-select:none',
+        ].join(';');
+        el.title = '点击隐藏；这是当前页面实际加载的脚本版本';
+        el.addEventListener('click', () => el.remove());
+        (document.body || document.documentElement).appendChild(el);
+      }
+      el.textContent = Object.keys(reg).sort().map((k) => k + ' ' + reg[k]).join('\n');
+    } catch (e) {
+      // 忽略
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', showBadge, { once: true });
+  } else {
+    showBadge();
+  }
+
+  setInterval(showBadge, 1000);
+
+})();

@@ -18,6 +18,7 @@
 | :-- | :-- | :-- | :-- |
 | **Poke'Catch 加速** | 把游戏自带的 `×1 / ×3` 速度上限提到 **×1000000**，1 – 1000000 倍任意可调；另含**地下通道 1w 倍** | 战斗动画、探索节奏与地下通道同步加速 | [查看文档 →](tools/pokecatch-speed/README.md) |
 | **Poke'Catch 蛋快速孵化** | 把孕育屋的孵化时间与下蛋冷却加速 **100000 倍**（4 小时 → 约 0.14 秒），并自动孵化 | 蛋秒孵，下蛋不再排队 | [查看文档 →](tools/pokecatch-egg-fast/README.md) |
+| **Poke'Catch 地下通道无限次数** | 解除地下通道**每天 8 次**的次数限制，打完自动重置 | 地下通道可以一直打 | [查看文档 →](tools/pokecatch-underground/README.md) |
 
 > 每个工具都是独立目录，互不影响，可以单独取用。
 
@@ -89,6 +90,31 @@ https://raw.githubusercontent.com/Ostkakah/hb-Poke-tool/main/tools/pokecatch-egg
 
 > ⚠️ 这个工具**必须 `document-start` 运行**（扩展和油猴脚本都满足）——
 > 游戏在启动时会深度冻结配置，加载完再注入就来不及了，所以没有免安装版。
+
+---
+
+### Poke'Catch 地下通道无限次数
+
+地下通道（Souterrain）默认每天只能出发 8 次（买位置可以 +1），打完就得等第二天。
+这个工具把每日配额一直清零，并且拦掉服务端的「今天已经满了」判定，可以一直打。
+
+**方式一：Chrome 扩展（推荐）**
+
+`chrome://extensions/` → 开「开发者模式」→ 「加载已解压的扩展程序」→
+选中 [`tools/pokecatch-underground/extension`](tools/pokecatch-underground/extension) 文件夹。
+
+**方式二：油猴脚本**
+
+```
+https://raw.githubusercontent.com/Ostkakah/hb-Poke-tool/main/tools/pokecatch-underground/pokecatch-underground.user.js
+```
+
+装完刷新游戏页面。页面左下角的角标会显示
+`地下通道 v1.0.0 · 已重置 N 次 · 服务端已绕`。
+
+> ⚠️ 这是**在客户端绕过服务端的次数判定**：服务端并不知道你超了，存档照常上传。
+> 理论上官方能从别的信号发现异常使用，**建议别拿主号去干这个**。
+> 详细说明见 [详细文档 →](tools/pokecatch-underground/README.md)。
 
 ---
 

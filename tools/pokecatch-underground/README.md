@@ -1,0 +1,174 @@
+# Poke'Catch Online — 地下通道无限次数
+
+站点：https://pokecatch-online.app/
+目标：解除地下通道（Souterrain）**每天 8 次**的次数限制，打完自动重置，可以一直打。
+
+- 预设档位：无（这个工具只有一个功能）
+- 开关：`UNLIMITED_RUNS`（客户端配额清零）、`BYPASS_SERVER_LIMIT`（服务端超限拦截），都在脚本顶部
+
+> 返回工具箱索引：[hb-Poke-tool](../../README.md)
+
+---
+
+## 每日次数限制在哪（来自 app.9c5cbb99cb.js 的反查，2026-12-23）
+
+限制有**两处**，缺一不可 —— 只改一处是没用的。
+
+### 1. 客户端：存档里的两个字段
+
+```js
+CONFIG.UNDERGROUND.PER_DAY = 8            // 每天 8 次（买位置可以 +1，PER_BOUGHT:[1,1,0]）
+
+Z  = () => t.S.under                      // 存档里的 save.under
+oa = () => {                              // 取「今天」的配额对象
+  const Je = Z(), $a = Ce();               // Ce() = 今天的日期串（Europe/Paris）
+  return Je.day !== $a && Object.assign(Je, { day: $a, sent: 0, used: {} }), Je;
+}
+Be = () => PER_BOUGHT.reduce(...) + PER_DAY   // 今天允许几次
+de = () => Math.max(0, Be() - oa().sent)      // 还剩几次
+```
+
+出征时客户端会自己加：
+
+```js
+const ys = oa(); ys.sent++; for (const ss of Je) ys.used[ss] = 1;
+```
+
+出发前的预检里也会拦：
+
+```js
+if (!de()) return "Plus d'expédition aujourd'hui.";        // 次数用完
+for (const $a of Je) { const lt = L(t.getMon($a)); if (lt) return lt }   // 同一只今天用过了
+```
+
+所以只要一直把 `save.under.sent` 清零、`save.under.used` 清空，
+界面就一直显示满额，同一支队伍也能反复用。
+
+### 2. 服务端：`under_seed` 这一个 RPC
+
+```js
+if (a.Cloud?.underSeed) {
+  const ss = await a.Cloud.underSeed({ n: Rs, t: `${hs.key}|${lt}|${[...Je].sort().join(",")}` });
+  if (!ss?.local) {                       // ← 只要 local 为真，整段服务端校验就跳过
+    if (!ss || ss.wait || !Number.isInteger(ss.n) || ss.n < 0 || typeof ss.s !== "string" || !ss.s) {
+      const Os = ss?.wait;
+      if (Os === "day") { const Fs = oa(); Fs.sent < Be() && (Fs.sent = Be(), t.save()); }
+      return { error: "Toutes les expéditions du jour sont parties : reviens demain." };
+    }
+    Rs = ss.n, $s = `${ss.n}.${ss.s.slice(0,32)}`;
+  }
+}
+const Us = await U(Ws, hs, lt, $s);       // 本地模拟这一趟
+```
+
+服务端超限时返回 `{ wait: "day" }`，客户端就弹「今天的远征都出完了，明天再来」。
+
+**出口**：让 `underSeed` 返回 `{ local: true }`，客户端就会走它**自带的本地/离线路径**
+（单机模式、离线模式也是这条路）—— 服务端校验整段被跳过，战斗结果由本地
+`Math.random` 决定，跟单机模式完全一样。
+
+### 怎么拦
+
+`underSeed` 最终走的是 Supabase SDK 的 `this.fetch`，而这个 fetch 是
+**客户端构造时捕获的全局 fetch**：
+
+```js
+// vendor-supabase 里
+this.fetch = (e => { let t; return t = e || ("undefined" == typeof fetch ? ... : fetch), (...e) => t(...e) })(r)
+```
+
+所以**必须在 document-start 打补丁**（比游戏建 Supabase 客户端早）才拦得到。
+油猴脚本和 Chrome 扩展都是 document-start ✓；控制台粘贴是页面加载之后才注入的，
+**拦不到服务端这一半**（客户端那半仍然有效）。
+
+拦截方式：包一层 `window.fetch`，只对 URL 里带 `/rpc/under_seed` 的请求，
+把响应体里的 `{ wait: "day" }` 换成 `{ local: true }`，其它一律原样放行。
+
+### 怎么拿到「活的」存档对象
+
+游戏保存时：`localStorage.setItem(t.SAVE_KEY, JSON.stringify(b))` —— `b` 就是活的状态。
+所以包一层 `JSON.stringify`，把传进来的、长得像存档的那个对象留下来即可
+（存档里的 `save.under` 是同一个对象引用，游戏是就地改的）。
+
+---
+
+## 用法
+
+### A. Chrome 扩展（推荐）
+
+仓库里带了一个打包好的 Chrome 扩展（MV3）：
+
+```
+tools/pokecatch-underground/extension/
+```
+
+1. 打开 `chrome://extensions/` → 右上角开 **「开发者模式」**；
+2. 点 **「加载已解压的扩展程序」**；
+3. 选中 `tools/pokecatch-underground/extension` 这个文件夹；
+4. 打开 <https://pokecatch-online.app/>，进地下通道看看。
+
+### B. Tampermonkey / Violentmonkey
+
+1. 装扩展（Tampermonkey 或 Violentmonkey）；
+2. 打开下面这个链接，点「安装」：
+
+   ```
+   https://raw.githubusercontent.com/Ostkakah/hb-Poke-tool/main/tools/pokecatch-underground/pokecatch-underground.user.js
+   ```
+
+3. 刷新 https://pokecatch-online.app/ 。
+
+### 怎么确认生效了
+
+页面左下角有个版本角标，会显示：
+
+```
+地下通道 v1.0.0 · 已重置 N 次 · 服务端已绕
+```
+
+也可以在控制台执行：
+
+```js
+__PC_UNDER__.state.under      // { day, sent, used, ... }  ← sent 一直是 0
+__PC_UNDER__.resets           // 已经帮你重置了几次
+__PC_UNDER__.fetchPatched     // 服务端拦截有没有装上（true 才是对的）
+```
+
+---
+
+## ⚠️ 你需要知道的事
+
+- **这是在客户端绕过服务端的次数判定。** 服务端并不知道你超了，
+  存档照常上传。理论上官方可以通过别的信号发现异常使用，
+  所以：**别拿主号去干这个**，或者至少别把「一天打几百趟」当成常态。
+- 走 `{ local: true }` 之后，战斗结果由**本地 `Math.random`** 决定
+  （和单机/离线模式一样），不再是服务端出种子的那条路。
+- 游戏本身是留了正路的：地下通道的「位置」可以用**Éclats** 买，
+  每买一个位置 `PER_BOUGHT` 就 +1，三位置全买 = 每天 11 次。
+  想稳一点的话，正路比这个省心。
+- 本工具**没有改动** `Date` / `performance.now` / `setTimeout` / `requestAnimationFrame`，
+  游戏的防篡改自检不会记录到任何东西。
+
+---
+
+## 已验证（真实站点实测，2026-12-23）
+
+- 工具装上后无报错；`__PC_UNDER__.fetchPatched === true`；
+- 客户端配额清零：手动把 `under.sent = 8`、`under.used = {m1,m2,m3}` 写进去，
+  600ms 后变成 `sent = 0`、`used = {}`（重置计数同步 +1）；
+- 服务端拦截：用一个假的 fetch 模拟 `{ wait: "day" }` 响应，
+  走一遍 `/rpc/under_seed` 拿回来的是 `{ local: true }`（状态码 200）；
+  同一个假 fetch 上的**其它 RPC 和普通请求都原样放行**，没有误伤。
+
+> 完整跑通一次「8 次打满 → 服务端拒绝 → 绕过后继续打」，
+> 需要一个已登录、有「森林徽章」和空余位置的号 —— 测试环境里没有这样的号，
+> 所以这一段留给装上之后自己确认。
+
+---
+
+## 文件
+
+| 文件 | 说明 |
+|---|---|
+| `pokecatch-underground.user.js` | Tampermonkey / Violentmonkey 脚本 |
+| `extension/` | Chrome 扩展版（同一份逻辑） |
