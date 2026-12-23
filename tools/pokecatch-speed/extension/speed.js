@@ -1,5 +1,5 @@
 /* 由 build.mjs 从 pokecatch-speed.user.js 自动生成，请不要手改。
- * 源文件：tools/pokecatch-speed/pokecatch-speed.user.js  (v1.11.0)
+ * 源文件：tools/pokecatch-speed/pokecatch-speed.user.js  (v1.12.0)
  */
 if (!window.__PC_SPEED_INSTALLED__) {
   window.__PC_SPEED_INSTALLED__ = true;
@@ -150,11 +150,23 @@ if (!window.__PC_SPEED_INSTALLED__) {
   // 所以容器 id 是 `screen-underground`。另外 `.ug` 是地下内容的根 class，
   // 两个条件一起用，兼容 id 变化的版本。
   //
-  // 只放大 [200, 1000]ms 这一段：地下的四个 sleep（250 / 400 / 550 / 900）都在里面，
+  // 只放大 [50, 1000]ms 这一段：地下的 sleep 现在是 120 / 400 / 700 / 900
+  // （2026-12-23 的 bundle 把原来的 250 / 550 换成了 120 / 700，
+  //   v1.10.0 的 [200,1000] 窗口把新的 120ms 漏掉了 → 每次挖掘仍要等 120ms）。
   // 而网络超时、存档防抖那些通常是 1s 以上甚至几十秒，不会被误伤。
   const UNDERGROUND_SPEED = 10000;      // 1 = 关闭
-  const UG_DELAY_MIN = 200;
+  const UG_DELAY_MIN = 50;
   const UG_DELAY_MAX = 1000;
+
+  // 诊断信息：角标和控制台都能看到，用来确认「地下到底有没有被加速」
+  const UG_DIAG = {
+    patched: false,        // CONFIG 冻结补丁有没有触发
+    stepMs: null,         // 改完之后每层多少毫秒
+    wallMs: null,
+    screenActive: false,  // 地下画面当前是不是开着
+    get scale() { return UNDERGROUND_SPEED; },
+  };
+  window.__PC_SPEED__ = UG_DIAG;
 
   const origST = window.setTimeout.bind(window);
   const origSI = window.setInterval.bind(window);
@@ -168,6 +180,7 @@ if (!window.__PC_SPEED_INSTALLED__) {
       } catch (e) {
         ugActive = false;
       }
+      UG_DIAG.screenActive = ugActive;
     }, 200);
   }
 
@@ -183,7 +196,14 @@ if (!window.__PC_SPEED_INSTALLED__) {
       return origST(fn, delay, ...args);
     };
     window.setInterval = function (fn, delay, ...args) {
-      if (typeof delay === 'number' && delay > 0) delay = delay / TIME_WARP;
+      if (typeof delay === 'number' && delay > 0) {
+        // 地下画面的刷新循环也是 setInterval（1000ms）→ 同样按地下倍数放大
+        if (ugActive && delay >= UG_DELAY_MIN && delay <= UG_DELAY_MAX) {
+          delay = delay / UNDERGROUND_SPEED;
+        } else {
+          delay = delay / TIME_WARP;
+        }
+      }
       return origSI(fn, delay, ...args);
     };
   }
@@ -265,6 +285,10 @@ if (!window.__PC_SPEED_INSTALLED__) {
                 if (typeof v === 'number') ug.WALL_FROM[k] = v / UNDERGROUND_SPEED;
               }
             }
+            // 记下改成了多少 —— 角标里能直接看到，出了事一眼就知道补丁有没有生效
+            UG_DIAG.patched = true;
+            UG_DIAG.stepMs = ug.STEP_MS;
+            UG_DIAG.wallMs = ug.WALL_MS;
           }
         } catch (e) {
           // 识别不到就按原样冻结
@@ -275,6 +299,7 @@ if (!window.__PC_SPEED_INSTALLED__) {
       Object.freeze = patched;
     }
   }
+
 
   /* ---------- 4. 把 WAAPI 动画的时长也按倍数缩放 ---------- */
   // 战斗里大部分延时已经是按速度缩放的（`f = s => G(s / speed())`，
@@ -309,6 +334,14 @@ if (!window.__PC_SPEED_INSTALLED__) {
     return paceCache;
   }
 
+  // 动画的缩放系数：地下面板开着的时候用地下自己的倍数（1w），
+  // 不管冒险画面的倍率是 ×3 还是 ×1000 —— 地下那套动画跟冒险倍率没关系，
+  // 跟着冒险倍率走的话，倍率调低时地下就会显得很慢。
+  function animScale() {
+    if (ugActive && UNDERGROUND_SPEED > 1) return UNDERGROUND_SPEED;
+    return currentPace();
+  }
+
   // 当前生效的速度：画面上带 'on' 高亮的那个按钮就是它
   //（游戏重绘时会按 state.speed 给对应按钮打 'on'）
   function activeSpeed() {
@@ -322,11 +355,11 @@ if (!window.__PC_SPEED_INSTALLED__) {
     if (!origAnimate.__pcSpeed) {
       const patched = function (keyframes, options) {
         if (typeof options === 'number') {
-          const k = currentPace();
+          const k = animScale();
           return origAnimate.call(this, keyframes, k > 1 ? Math.max(0, options / k) : options);
         }
         if (options && options.duration) {
-          const k = currentPace();
+          const k = animScale();
           if (k > 1) {
             const o = Object.assign({}, options);
             o.duration = Array.isArray(options.duration)
@@ -591,12 +624,18 @@ if (!window.__PC_SPEED_INSTALLED__) {
   // 扩展和油猴都要手动更新/重新加载，光看「有没有变快」根本分不清
   // 是「没生效」还是「跑的是旧版」。这个角标直接告诉你**这个页面实际跑的是哪一版**。
   const TOOL_LABEL = '加速';
-  const TOOL_VERSION = '1.11.0';
+  const TOOL_VERSION = '1.12.0';
 
   function showBadge() {
     try {
       const reg = (window.__PC_TOOLS__ = window.__PC_TOOLS__ || {});
-      reg[TOOL_LABEL] = 'v' + TOOL_VERSION;
+      // 地下那一项顺便告诉你补丁到底生效没有：
+      //   「地下 STEP_MS=0.28」= CONFIG 补丁生效了（每层 0.28ms，秒回）
+      //   「地下 未生效」= 冻结补丁没触发（多半不是 document-start 注入的）
+      const ug = UG_DIAG.patched
+        ? ('地下 STEP_MS=' + (Math.round(UG_DIAG.stepMs * 1000) / 1000))
+        : '地下 未生效';
+      reg[TOOL_LABEL] = 'v' + TOOL_VERSION + ' · ' + ug;
       let el = document.getElementById('pc-tools-badge');
       if (!el) {
         el = document.createElement('div');
