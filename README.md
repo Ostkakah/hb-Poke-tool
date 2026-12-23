@@ -4,9 +4,9 @@
 
 **宝可梦网页小工具箱**
 
-把浏览器里的小游戏改得更顺手一点 —— 目前收录 Poke'Catch Online 的加速脚本。
+把浏览器里的小游戏改得更顺手一点 —— 目前收录 Poke'Catch Online 的三个增强脚本。
 
-[工具列表](#工具列表) · [快速开始](#快速开始) · [目录结构](#目录结构)
+[工具列表](#工具列表) · [一键安装](#一键安装三个脚本) · [每个脚本干什么](#每个脚本干什么) · [目录结构](#目录结构)
 
 </div>
 
@@ -21,100 +21,145 @@
 | **Poke'Catch 地下通道无限次数** | 解除地下通道**每天 8 次**的次数限制，打完自动重置 | 地下通道可以一直打 | [查看文档 →](tools/pokecatch-underground/README.md) |
 
 > 每个工具都是独立目录，互不影响，可以单独取用。
+> **三个都要装的话，就装下面那三条**（少了哪个，哪个功能就没有）。
 
 ---
 
-## 快速开始
+## 一键安装（三个脚本）
 
-### Poke'Catch 加速
+先装 [Tampermonkey](https://www.tampermonkey.net/) 或
+[Violentmonkey](https://violentmonkey.github.io/)，然后**分别**点开下面三个链接，
+每个都会弹出「安装」页面，装完一个再装下一个：
 
-游戏原生的速度开关最高只有 `×3`，这个脚本把它提到 **×1000000**，
-默认直接给你开到 **×1000**；点 `×?` 还能自己填 1 – 1000000 之间的任意倍数（上限可到 `×1M`）。
+**① 加速（战斗动画 / 探索节奏 / 地下通道 1w 倍）**
 
-**方式一：Chrome 扩展（推荐，不想装油猴就选这个）**
+```
+https://raw.githubusercontent.com/Ostkakah/hb-Poke-tool/main/tools/pokecatch-speed/pokecatch-speed.user.js
+```
 
-仓库里带了打包好的扩展，`chrome://extensions/` → 开「开发者模式」→ 「加载已解压的扩展程序」→
-选中 [`tools/pokecatch-speed/extension`](tools/pokecatch-speed/extension) 文件夹即可。
-
-**方式二：油猴脚本（效果一样）**
-
-1. 浏览器安装 [Tampermonkey](https://www.tampermonkey.net/) 或 [Violentmonkey](https://violentmonkey.github.io/)；
-2. 打开下面这个链接，点「安装」：
-
-   ```
-   https://raw.githubusercontent.com/Ostkakah/hb-Poke-tool/main/tools/pokecatch-speed/pokecatch-speed.user.js
-   ```
-
-3. 刷新 [pokecatch-online.app](https://pokecatch-online.app/)，进入冒险画面。
-
-右下角会多出 **`×100` / `×1k` / `×10k` / `×100k` / `×1M` / `×?`** 几个按钮并自动启用 `×1000`；
-另外还带 **全局时间扭曲 ×10**（把游戏里没走倍率的那批延时也加速）、**自动点掉「点击继续」**
-和 **地下通道 1w 倍加速**（地下有派遣队伍与矿坑交互两套计时，都跟冒险画面的倍率无关，单独处理）。
-点回 `×1` / `×3` 即可降速。
-
-**方式三：免安装（不想装扩展就用这个）**
-
-打开游戏 → `F12` → 「控制台 / Console」→ 粘贴 [`console-snippet.js`](tools/pokecatch-speed/console-snippet.js) 的全部内容 → 回车 → 点「继续」进游戏。
-
-> 免安装版是在页面加载之后才注入的，**战斗动画同样是完整倍数**，但游戏自带的「每帧最多推进一步」限速来不及放开，
-> 所以**遭遇频率**会明显低于油猴版。想要完整体验请用方式一。
-
-想换默认档位或加减预设档位：改脚本里的 `TIERS` 与 `DEFAULT_TIER` 两个常量即可。
-
-> **v1.5.0 修复**：v1.4.0 的档位按钮其实一直把速度写回 `4`（×3），所以看着像完全没生效。
-> 原因是复制了游戏的速度处理器，而那个处理器的闭包捕获的是它自己那个按钮。
-> 细节见 [详细文档 →](tools/pokecatch-speed/README.md#️-v150修掉脚本点了没反应的真凶2026-12-19)。
-
----
-
-### Poke'Catch 蛋快速孵化
-
-孕育屋的四个小时来自 `CONFIG.PENSION` 里的两个常量：`HATCH_MIN: 240`（孵化时间）和
-`EGG_MIN: 240`（下蛋冷却）。这个工具把两个都**加速 100000 倍** → 约 0.14 秒，
-并**自动点掉已就绪的蛋**（只点蛋，不会碰住户旁边的「Récupérer」）。
-
-**方式一：Chrome 扩展（推荐）**
-
-`chrome://extensions/` → 开「开发者模式」→ 「加载已解压的扩展程序」→ 选中
-[`tools/pokecatch-egg-fast/extension`](tools/pokecatch-egg-fast/extension) 文件夹。
-
-**方式二：油猴脚本**
+**② 蛋快速孵化（4 小时 → 0.14 秒，自动点蛋）**
 
 ```
 https://raw.githubusercontent.com/Ostkakah/hb-Poke-tool/main/tools/pokecatch-egg-fast/pokecatch-egg-fast.user.js
 ```
 
-装好后**刷新**游戏页面进孕育屋：之前下的蛋会立刻变成可孵化状态，脚本会自动点掉；
+**③ 地下通道无限次数（解除每天 8 次的限制）**
+
+```
+https://raw.githubusercontent.com/Ostkakah/hb-Poke-tool/main/tools/pokecatch-underground/pokecatch-underground.user.js
+```
+
+装完**刷新** [pokecatch-online.app](https://pokecatch-online.app/)，
+页面左下角会出现角标，三个都在的话长这样：
+
+```
+加速 v1.12.0 · 地下 STEP_MS=0.28
+蛋加速 v1.5.0 · 自动点12
+地下通道 v1.0.0 · 已重置 3 次 · 服务端已绕
+```
+
+**少了哪一行，就是那个脚本没装上 / 没更新成功。**
+
+### 不想用油猴？用 Chrome 扩展
+
+仓库里每个工具都带了一个打包好的 Chrome 扩展（MV3，不依赖油猴、不依赖 CDN，
+装一次就一直生效）：
+
+```
+chrome://extensions/  →  右上角开「开发者模式」  →  「加载已解压的扩展程序」
+```
+
+分别选中这三个文件夹：
+
+```
+tools/pokecatch-speed/extension
+tools/pokecatch-egg-fast/extension
+tools/pokecatch-underground/extension
+```
+
+> 扩展改完源码后要回 `chrome://extensions/` 点一下「重新加载 / Reload」才生效。
+
+---
+
+## 每个脚本干什么
+
+### ① Poke'Catch 加速
+
+游戏原生的速度开关最高只有 `×3`，这个脚本把它提到 **×1000000**，
+默认直接给你开到 **×1000**；点 `×?` 还能自己填 1 – 1000000 之间的任意倍数（上限可到 `×1M`）。
+
+它一共做了四件事：
+
+| 做什么 | 原理 | 效果 |
+| :-- | :-- | :-- |
+| **放开速度上限** | 游戏把合法速度写死在 `CONFIG.SPEEDS = [1, 4]`，`speed()` 会把超出的值夹回 4。脚本让 `SPEEDS.includes(N)` 对任意正整数都返回 true | 右下角多出 `×100 / ×1k / ×10k / ×100k / ×1M / ×?`，整场战斗与探索节奏按倍数走 |
+| **全局时间扭曲 ×10** | 战斗序列里有一批延时**根本没走倍率**（`await G(500)`、`await G(1e3)`），倍率开到 10000 也照等不误。脚本把所有定时器延时除以 10 | 同样 9 秒里战斗消息从 23 条变成 89 条；最长空档 2687ms → 774ms |
+| **自动继续** | 遭遇 / 传说动画结尾的「点击继续」和新捕获的「太棒了！」都要手动点 | 自动点掉（只点文案完全一致的，不碰选初始宝可梦、领礼物这些要做决定的弹窗） |
+| **地下通道 1w 倍** | 地下是另一套计时：派遣队伍的推进按 `CONFIG.UNDERGROUND.STEP_MS = 2800`（每层 2.8 秒），矿坑交互又是写死的 sleep | 每层 0.28ms，地下秒回；地下面板开着时动画按 1w 倍缩放 |
+
+**装法**：油猴点上面 ① 的链接，或扩展选 `tools/pokecatch-speed/extension`。
+也有免安装版（控制台粘贴 `console-snippet.js`），但它注入得晚，
+**令牌桶限速和地下那部分都吃不到**，要完整体验请用油猴或扩展。
+
+想换默认档位或加减预设档位：改脚本里的 `TIERS` 与 `DEFAULT_TIER` 两个常量即可。
+
+### ② Poke'Catch 蛋快速孵化
+
+孕育屋的四个小时来自 `CONFIG.PENSION` 里的两个常量：`HATCH_MIN: 240`（孵化时间）和
+`EGG_MIN: 240`（下蛋冷却）。这个工具把两个都**加速 100000 倍** → 约 0.14 秒，
+并**自动点掉已就绪的蛋**（只点蛋，不会碰住户旁边的「Récupérer」）。
+
+装完刷新游戏页面进孕育屋：之前下的蛋会立刻变成可孵化状态，脚本会自动点掉；
 新下的蛋 0.14 秒就孵好，下蛋冷却也只剩 0.14 秒。
 倍数在脚本开头的 `HATCH_SPEED` / `EGG_SPEED` 里改。
 
 > ⚠️ 这个工具**必须 `document-start` 运行**（扩展和油猴脚本都满足）——
 > 游戏在启动时会深度冻结配置，加载完再注入就来不及了，所以没有免安装版。
 
----
-
-### Poke'Catch 地下通道无限次数
+### ③ Poke'Catch 地下通道无限次数
 
 地下通道（Souterrain）默认每天只能出发 8 次（买位置可以 +1），打完就得等第二天。
-这个工具把每日配额一直清零，并且拦掉服务端的「今天已经满了」判定，可以一直打。
+这个工具做两件事：
 
-**方式一：Chrome 扩展（推荐）**
-
-`chrome://extensions/` → 开「开发者模式」→ 「加载已解压的扩展程序」→
-选中 [`tools/pokecatch-underground/extension`](tools/pokecatch-underground/extension) 文件夹。
-
-**方式二：油猴脚本**
-
-```
-https://raw.githubusercontent.com/Ostkakah/hb-Poke-tool/main/tools/pokecatch-underground/pokecatch-underground.user.js
-```
+1. **客户端**：每 250ms 把存档里的 `save.under.sent`（今天已用次数）和
+   `save.under.used`（今天用过的宝可梦）清零 → 界面永远显示满额，同一支队伍能反复用；
+2. **服务端**：拦下 `under_seed` 这个 RPC 的响应，把「今天已经满了」(`{wait:"day"}`)
+   换成 `{local:true}` → 游戏走它自带的本地/离线路径，服务端校验整段跳过。
 
 装完刷新游戏页面。页面左下角的角标会显示
 `地下通道 v1.0.0 · 已重置 N 次 · 服务端已绕`。
 
 > ⚠️ 这是**在客户端绕过服务端的次数判定**：服务端并不知道你超了，存档照常上传。
 > 理论上官方能从别的信号发现异常使用，**建议别拿主号去干这个**。
+> 游戏本身有正路：地下通道的位置可以用 Éclats 买，每买一个每天 +1 次。
 > 详细说明见 [详细文档 →](tools/pokecatch-underground/README.md)。
+
+---
+
+## 怎么确认「装的是哪一版」
+
+扩展和油猴都需要**手动更新**（扩展要点「重新加载 / Reload」，油猴要等它自己检查更新），
+光看「有没有变快」分不清是「没生效」还是「跑的是旧版」。
+
+所以每个脚本都会在**页面左下角挂一个角标**，直接写出这个页面实际加载的版本：
+
+```
+加速 v1.12.0 · 地下 STEP_MS=0.28
+蛋加速 v1.5.0 · 自动点12
+地下通道 v1.0.0 · 已重置 3 次 · 服务端已绕
+```
+
+- 蛋加速后面的「自动点 N」是自动孵化点了多少下 —— 数字不动就说明它在跑但没点到东西。
+- 加速后面的「地下 STEP_MS=0.28」是地下 CONFIG 补丁的成果（每层 0.28ms）。
+  显示「**地下 未生效**」说明那个补丁没触发（多半不是 document-start 注入的）。
+- 点一下角标可以把它隐藏。角标上的版本对不上，就是没更新成功。
+
+控制台里也能查状态：
+
+```js
+__PC_SPEED__          // 加速：{ patched, stepMs, wallMs, screenActive, scale }
+__PC_UNDER__          // 地下通道：{ state, resets, fetchPatched }
+```
 
 ---
 
@@ -136,46 +181,46 @@ https://raw.githubusercontent.com/Ostkakah/hb-Poke-tool/main/tools/pokecatch-und
     │       ├── build.mjs           # 从 .user.js 重新生成 speed.js
     │       ├── make-icons.mjs      # 重新生成图标
     │       └── icons/
-    └── pokecatch-egg-fast/         # Poke'Catch 蛋快速孵化
+    ├── pokecatch-egg-fast/         # Poke'Catch 蛋快速孵化
+    │   ├── README.md               # 详细文档：原理、安装、验证、坑
+    │   ├── pokecatch-egg-fast.user.js # 油猴脚本（主交付物）
+    │   └── extension/              # Chrome 扩展版（同一份逻辑）
+    │       ├── manifest.json
+    │       ├── egg.js              # 由 build.mjs 自动生成，勿手改
+    │       ├── inject.js           # 兜底注入
+    │       ├── build.mjs           # 从 .user.js 重新生成 egg.js
+    │       ├── make-icons.mjs      # 重新生成图标
+    │       └── icons/
+    └── pokecatch-underground/       # Poke'Catch 地下通道无限次数
         ├── README.md               # 详细文档：原理、安装、验证、坑
-        ├── pokecatch-egg-fast.user.js # 油猴脚本（主交付物）
+        ├── pokecatch-underground.user.js # 油猴脚本（主交付物）
         └── extension/              # Chrome 扩展版（同一份逻辑）
             ├── manifest.json
-            ├── egg.js               # 由 build.mjs 自动生成，勿手改
-            ├── inject.js            # 兜底注入
-            ├── build.mjs            # 从 .user.js 重新生成 egg.js
-            ├── make-icons.mjs       # 重新生成图标
+            ├── under.js            # 由 build.mjs 自动生成，勿手改
+            ├── inject.js           # 兜底注入
+            ├── build.mjs           # 从 .user.js 重新生成 under.js
+            ├── make-icons.mjs      # 重新生成图标
             └── icons/
 ```
 
 ---
 
-## 怎么确认「装的是哪一版」
-
-扩展和油猴都需要**手动更新**（扩展要点「重新加载 / Reload」，油猴要等它自己检查更新），
-光看「有没有变快」分不清是「没生效」还是「跑的是旧版」。
-
-所以两个脚本都会在**页面左下角挂一个角标**，直接写出这个页面实际加载的版本：
-
-```
-加速 v1.11.0
-蛋加速 v1.5.0 · 自动点12
-```
-
-蛋加速那行后面的「自动点 N」是自动孵化点了多少下 —— 数字不动就说明它在跑但没点到东西。
-
-点一下角标可以把它隐藏。角标上的版本对不上，就是没更新成功。
-
 ## 共同约定
 
-- **不改动任何原生计时函数。** 加速脚本只碰 `Array.prototype` 上的两个方法，外加
-  `Element.prototype.animate`（把写死的动画时长也按倍数缩放），
-  不动 `Date` / `Date.now` / `performance.now` / `setTimeout` / `setInterval` /
-  `requestAnimationFrame`，因此目标站点内建的防篡改自检不会记录到任何痕迹。
+- **加速脚本**改的是 `Array.prototype` 上的两个方法（`includes` / `map`）、
+  `Element.prototype.animate`（把写死的动画时长也按倍数缩放）、
+  以及 `window.setTimeout` / `setInterval`（时间扭曲）。
+  **不动** `Date` / `Date.now` / `performance.now` / `requestAnimationFrame`，
+  所以目标站点内建的防篡改自检不会记录到任何痕迹。
 - **蛋加速脚本只包了一层 `Object.freeze`**（在游戏冻结配置的那一刻把孵化时长改小），
   同样不碰任何计时函数，也不直接改存档里的时间戳。
-- **不碰目标站点的数据。** 所有改动都发生在浏览器本地，不读写站点的存档、不伪造任何请求。
+- **地下通道脚本**会读存档里的 `save.under` 并把每日计数清零，
+  另外会拦截 `under_seed` 这一个 RPC 的响应 —— 它**不伪造请求，也不发任何请求**，
+  只是把服务端返回的「今天满了」换成本地模式（游戏自带的离线路径）。
+- **不碰目标站点的其它数据。** 所有改动都发生在浏览器本地。
 - **版本号写在脚本头部**（`@version`），油猴会自动检查更新（仓库里已配好 `@updateURL`）。
+- 三个脚本可以一起装：它们各自包一层 `Object.freeze`，链条是叠着的
+  （蛋 → 加速 → 原函数），互不冲突。
 
 ---
 
