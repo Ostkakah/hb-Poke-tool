@@ -1,5 +1,5 @@
 /* 由 build.mjs 从 pokecatch-underground.user.js 自动生成，请不要手改。
- * 源文件：tools/pokecatch-underground/pokecatch-underground.user.js  (v1.0.0)
+ * 源文件：tools/pokecatch-underground/pokecatch-underground.user.js  (v1.1.0)
  */
 if (!window.__PC_UNDER_INSTALLED__) {
   window.__PC_UNDER_INSTALLED__ = true;
@@ -194,14 +194,133 @@ if (!window.__PC_UNDER_INSTALLED__) {
     resetDailyQuota,
   };
 
-  /* ═══════════ 4. 版本角标 ═══════════ */
+  /* ═══════════ 4. 自动航行 ═══════════ */
+  //
+  // 一次完整的地下通道远征，UI 上要手动点五个地方：
+  //
+  //   1) 点舱位里的空格子  [data-ug-slot="0.0"]   → 打开选队伍面板（#evt-pick）
+  //   2) 点「一键优化」      #evt-opt             → 自动按属性挑 3 只最强的宝可梦
+  //   3) 关闭选队面板       #evt-pick [evtClose]
+  //   4) 点「出发」         [data-ug-go="0"]     → 可能弹「仍然派出？」，要再点一次
+  //   5) 跑完点「领回」     [data-ug-take="0"]
+  //
+  // 远征结束后舱位会回到 idle，但队伍被清空了（Js() 里 ne(xe).length = 0），
+  // 所以「出发」按钮是禁用的 → 必须重新走 1~2 步。一轮大约 3 秒。
+  //
+  // 每天 8 次的限制由上面的配额清零顶着，所以这个循环可以一直转。
+  //
+  // 关键选择器（2026-12-23 的 bundle 实测）：
+  //   .ug-bay[data-bay]        舱位格子
+  //   [data-ug-slot="0.0"]     队伍槽位（空的带 .plus）
+  //   [data-ug-go="0"]         出发
+  //   [data-ug-stop="0"]       召回（正在跑的时候）
+  //   [data-ug-take="0"]       领回（跑完之后）
+  //   #evt-pick.open           选队伍面板
+  //   #evt-opt                 面板里的「一键优化」
+  //   #evt-go .mp-go           面板里的「出发」= 提交队伍 + 出发（会自己关面板）
+  //   #evt-pick [data-evt-close] 面板的关闭键（注意是 data-evt-close，不是 evtClose）
+  const AUTO_PILOT = true;         // 关掉就填 false
+  const AUTO_OPEN_SCREEN = true;   // 地下画面没开的时候自动切过去
+  const AUTO_PILOT_MS = 400;
+  const PILOT_BAY = '0';
+
+  const PILOT = { runs: 0, state: '待命', optimized: false };
+
+  function pilotTick() {
+    // ── 挡路的弹窗 ──
+    //   · 「仍然派出？」   —— 队伍里有宝可梦正在冒险画面里战斗时，出发前会问
+    //   · 「太棒了！」     —— 远征结算（从地下通道归来）/ 新捕获的提示框
+    const modal = document.querySelector('#modal-root.open');
+    if (modal) {
+      const btns = Array.from(modal.querySelectorAll('button'));
+      const send = btns.find((b) => /仍然派出|Envoyer quand même/.test(b.textContent || ''));
+      if (send) { send.click(); PILOT.state = '确认派出'; return; }
+      const ok = btns.find((b) => /太棒了|Compris/i.test(b.textContent || ''));
+      if (ok) { ok.click(); PILOT.state = '关闭结算'; return; }
+      PILOT.state = '等弹窗';
+      return;
+    }
+
+    const picker = document.querySelector('#evt-pick.open');
+
+    // ── 跑完了 → 领回 ──
+    const take = document.querySelector('[data-ug-take="' + PILOT_BAY + '"]');
+    if (take) {
+      take.click();
+      PILOT.runs++;
+      PILOT.optimized = false;
+      PILOT.state = '领回';
+      return;
+    }
+
+    // ── 选队伍面板开着 ──
+    //   面板里的「一键优化」(#evt-opt) 按属性挑最强的 3 只；
+    //   面板里的「出发」(#evt-go .mp-go) = 提交队伍 + 直接出发（它自己会关掉面板，
+    //   关闭时回调 y.done() 把队伍写回舱位）—— 所以不需要单独去点关闭。
+    if (picker) {
+      if (!PILOT.optimized) {
+        const opt = picker.querySelector('#evt-opt');
+        if (opt) { opt.click(); PILOT.optimized = true; PILOT.state = '一键优化'; return; }
+      }
+      const go = picker.querySelector('#evt-go .mp-go');
+      if (go && !go.disabled) {
+        go.click();
+        PILOT.optimized = false;
+        PILOT.state = '面板出发';
+        return;
+      }
+      PILOT.state = '选队面板里没出发键';
+      return;
+    }
+
+    // ── 正在跑 → 等 ──
+    if (document.querySelector('[data-ug-stop="' + PILOT_BAY + '"]')) {
+      PILOT.state = '进行中';
+      return;
+    }
+
+    // ── 空闲 → 出发（队伍空着就先选队伍） ──
+    const go = document.querySelector('[data-ug-go="' + PILOT_BAY + '"]');
+    if (!go) { PILOT.state = '无舱位'; return; }
+    if (go.disabled) {
+      const slot = document.querySelector('[data-ug-slot="' + PILOT_BAY + '.0"]');
+      if (slot) { slot.click(); PILOT.state = '打开选队'; return; }
+      PILOT.state = '出发按钮不可用';
+      return;
+    }
+    go.click();
+    PILOT.state = '出发';
+  }
+
+  function pilotLoop() {
+    try {
+      // 地下画面没开 → 先切过去（战斗中的时候不动，免得打断战斗）
+      if (AUTO_OPEN_SCREEN && !document.querySelector('.screen.active#screen-underground')) {
+        const adv = state && state.adv;
+        const busy = adv && (adv.battle || adv.pending);
+        const nav = document.querySelector('[data-screen="underground"]');
+        if (!busy && nav && !nav.disabled) { nav.click(); PILOT.state = '打开地下'; }
+        return;
+      }
+      if (!document.querySelector('.screen.active#screen-underground')) return;
+      pilotTick();
+    } catch (e) {
+      PILOT.state = '出错';
+    }
+  }
+
+  if (AUTO_PILOT) {
+    setInterval(pilotLoop, AUTO_PILOT_MS);
+  }
+
+  /* ═══════════ 5. 版本角标 ═══════════ */
   //
   // 扩展和油猴都要手动更新/重新加载，光看「次数有没有变」分不清是「没生效」
   // 还是「跑的是旧版」。这个角标直接告诉你**这个页面实际跑的是哪一版**，
   // 外加已经帮你重置了几次。
 
   const TOOL_LABEL = '地下通道';
-  const TOOL_VERSION = '1.0.0';
+  const TOOL_VERSION = '1.1.0';
 
   function showBadge() {
     try {
@@ -209,6 +328,7 @@ if (!window.__PC_UNDER_INSTALLED__) {
       const bits = ['v' + TOOL_VERSION];
       if (UNLIMITED_RUNS) bits.push('已重置 ' + resets + ' 次');
       if (BYPASS_SERVER_LIMIT) bits.push('服务端已绕');
+      if (AUTO_PILOT) bits.push('自动航行 ' + PILOT.runs + ' 趟 · ' + PILOT.state);
       reg[TOOL_LABEL] = bits.join(' · ');
       let el = document.getElementById('pc-tools-badge');
       if (!el) {
