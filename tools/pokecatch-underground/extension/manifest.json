@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Poke'Catch 地下通道无限次数",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "解除 Poke'Catch Online 地下通道每天 8 次的次数限制，打完自动重置，可以一直打。只影响本机浏览器。",
   "icons": {
     "16": "icons/icon16.png",

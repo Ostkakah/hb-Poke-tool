@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poke'Catch Online — 地下通道无限次数
 // @namespace    https://github.com/Ostkakah/hb-Poke-tool
-// @version      1.3.0
+// @version      1.3.1
 // @description  解除地下通道（Souterrain）每天 8 次的次数限制，打完自动重置剩余次数，可以一直打
 // @author       Ostkakah
 // @homepageURL  https://github.com/Ostkakah/hb-Poke-tool
@@ -139,8 +139,10 @@
 
   /* ═══════════ 2. 客户端：把每日配额清零 ═══════════ */
 
-  let state = null;          // 活着的存档对象
-  let resets = 0;            // 重置了几次（给角标看）
+  // 活着的存档对象。放在 window 上共享 —— 脚本被重复注入时（扩展和油猴同时装、
+  // 或者手动再跑一次）后一个实例也能拿到同一个 state，不会出现「状态是 null」的情况。
+  let state = window.__PC_UNDER_STATE__ || null;
+  let resets = +(window.__PC_UNDER_RESETS__ || 0);
 
   // 游戏保存时会把活状态整个 JSON.stringify 出来 —— 顺手把它留下来
   //
@@ -158,7 +160,7 @@
           for (const k of SAVE_KEYS) {
             if (k in value) { hits++; if (hits >= 3) break; }
           }
-          if (hits >= 3) state = value;
+          if (hits >= 3) { state = value; window.__PC_UNDER_STATE__ = value; }
         }
         // 存档时把 link 还原 —— 见下面「地区限制」那节：临时拿走的 link 不能存进云端
         if (linkHeld && value && typeof value === 'object' && value.link &&
@@ -176,6 +178,8 @@
     JSON.stringify = patched;
   }
 
+  let needRefresh = false;   // 清完 used 之后要让选队面板重渲染
+
   function resetDailyQuota() {
     const u = state && state.under;
     if (!u || typeof u !== 'object') return false;
@@ -184,9 +188,32 @@
     if (u.used && typeof u.used === 'object' && Object.keys(u.used).length) {
       u.used = {};
       touched = true;
+      needRefresh = true;
     }
-    if (touched) resets++;
+    if (touched) { resets++; window.__PC_UNDER_RESETS__ = resets; }
     return touched;
+  }
+
+  /* ---------- 2b. 让选队面板重渲染 ---------- */
+  //
+  // 选队面板是「打开时渲染一次」的：锁定过的格子会带上 evt-lock 类，
+  // 而点击时游戏**直接看这个类**决定要不要拒绝（EventTeam 的 Ct()）：
+  //
+  //     if (G.classList.contains("evt-lock")) { ...提示...; return }
+  //
+  // 所以光把 used 表清空是不够的 —— 图标和点击都还是「锁着」。
+  // 这里在清完之后触发一次面板重渲染：给搜索框派一个 input 事件，
+  // 游戏会重算所有格子的锁定状态（输入框内容没变，筛选条件不变）。
+  function refreshPicker() {
+    if (!needRefresh) return;
+    const search = document.querySelector('#evt-search');
+    if (!search) return;              // 面板没开，下次再说
+    needRefresh = false;
+    try { search.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) { /* 忽略 */ }
+  }
+
+  if (UNLIMITED_RUNS) {
+    setInterval(refreshPicker, 300);
   }
 
   if (UNLIMITED_RUNS) {
@@ -212,6 +239,24 @@
     get anyRegion() { return ANY_REGION; },
     set anyRegion(v) { ANY_REGION = !!v; syncRegionBypass(); showBadge(); },
     get linkMasked() { return !!linkHeld; },
+    // 诊断：在游戏页面控制台执行 __PC_UNDER__.lockInfo()
+    // 会直接告诉你：哪些宝可梦被锁、锁定理由是什么、存档里的 link 长什么样
+    lockInfo() {
+      const cells = Array.from(document.querySelectorAll('#evt-pc .pc-cell'));
+      const locked = cells.filter((c) => c.classList.contains('evt-lock'));
+      const u = state && state.under;
+      return {
+        选队面板开着: !!document.querySelector('#evt-pick.open'),
+        面板宝可梦数: cells.length,
+        锁定数: locked.length,
+        锁定理由: locked.slice(0, 8).map((c) => c.getAttribute('title')),
+        存档link: state && state.link ? JSON.stringify(state.link) : '(无)',
+        link被遮罩: !!linkHeld,
+        used数量: u ? Object.keys(u.used || {}).length : null,
+        sent: u ? u.sent : null,
+        已重置次数: resets,
+      };
+    },
     get pilotEnabled() { return PILOT.enabled; },
     set pilotEnabled(v) { PILOT.enabled = !!v; showBadge(); renderToggle(); },
     get pilotState() { return PILOT.state; },
@@ -444,7 +489,7 @@
   // 外加已经帮你重置了几次。
 
   const TOOL_LABEL = '地下通道';
-  const TOOL_VERSION = '1.3.0';
+  const TOOL_VERSION = '1.3.1';
 
   function showBadge() {
     try {
