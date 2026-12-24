@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poke'Catch Online — 地下通道无限次数
 // @namespace    https://github.com/Ostkakah/hb-Poke-tool
-// @version      1.3.1
+// @version      1.4.0
 // @description  解除地下通道（Souterrain）每天 8 次的次数限制，打完自动重置剩余次数，可以一直打
 // @author       Ostkakah
 // @homepageURL  https://github.com/Ostkakah/hb-Poke-tool
@@ -162,12 +162,17 @@
           }
           if (hits >= 3) { state = value; window.__PC_UNDER_STATE__ = value; }
         }
-        // 存档时把 link 还原 —— 见下面「地区限制」那节：临时拿走的 link 不能存进云端
-        if (linkHeld && value && typeof value === 'object' && value.link &&
-            value.link.to === LINK_MASK) {
-          const copy = Object.assign({}, value);
-          copy.link = Object.assign({}, value.link, { to: linkHeld.to });
-          return origStringify.call(JSON, copy, replacer, space);
+        // 存档时把 link 还原（本地存档 + 云存档的 wire 载荷都覆盖到）：
+        // 先看序列化结果里有没有哨兵，有才去对象树里回填 —— 平时零开销。
+        if (linkHeld && value && typeof value === 'object') {
+          const out = origStringify.call(JSON, value, replacer, space);
+          if (typeof out === 'string' && out.indexOf(LINK_MASK) !== -1) {
+            const copy = value === state ? Object.assign({}, value) : value;
+            if (restoreLinksIn(copy, 0)) {
+              return origStringify.call(JSON, copy, replacer, space);
+            }
+          }
+          return out;
         }
       } catch (e) {
         // 忽略
@@ -244,12 +249,18 @@
     lockInfo() {
       const cells = Array.from(document.querySelectorAll('#evt-pc .pc-cell'));
       const locked = cells.filter((c) => c.classList.contains('evt-lock'));
+      // 「队伍/电脑」页面：被 can() 判定的宝可梦会被单独分组（.pc-sep 分区行）
+      const seps = Array.from(document.querySelectorAll('#pc-grid .pc-sep')).map((e) => ({
+        分组: (e.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 60),
+        原因: e.getAttribute('title'),
+      }));
       const u = state && state.under;
       return {
         选队面板开着: !!document.querySelector('#evt-pick.open'),
         面板宝可梦数: cells.length,
         锁定数: locked.length,
         锁定理由: locked.slice(0, 8).map((c) => c.getAttribute('title')),
+        PC页面锁定分组: seps,
         存档link: state && state.link ? JSON.stringify(state.link) : '(无)',
         link被遮罩: !!linkHeld,
         used数量: u ? Object.keys(u.used || {}).length : null,
@@ -283,28 +294,41 @@
   //    上面那个 JSON.stringify 钩子在序列化存档时会把它换回去，
   //    所以云存档里的 link 不会被写坏 —— 这一步千万别删。
   let ANY_REGION = true;            // 关掉就填 false（也可以在控制台 __PC_UNDER__.anyRegion = false）
-  const LINK_MASK = '__pc_link_hidden__';
-  let linkHeld = null;              // { link, to }
+  const LINK_MASK = '__pc_link_mask__';
+  let linkHeld = null;              // { link }  —— 原件
 
   function maskLink() {
     const st = state;
-    if (!st || !st.link || linkHeld) return;
-    linkHeld = { link: st.link, to: st.link.to };
-    // 用一个谁都不可能等于的字符串当 to：两边比较都是 false → Lr 判定为「同一侧」→ 放行
-    st.link = Object.assign(Object.create(st.link), { to: LINK_MASK });
+    if (!st) return;
+    if (!ANY_REGION) {
+      if (linkHeld && st.link && st.link.to === LINK_MASK) st.link = linkHeld.link;
+      linkHeld = null;
+      return;
+    }
+    if (!st.link) return;                                  // 本来就没有 link
+    if (linkHeld && st.link.to === LINK_MASK) return;       // 已经遮罩
+    if (!linkHeld) linkHeld = { link: st.link };           // 第一次遮罩，记下原件
+    // 用一个谁都不可能等于的哨兵当 to：两边比较都是 false → 判定成「同一侧」→ 放行
+    st.link = Object.assign({}, linkHeld.link, { to: LINK_MASK });
   }
 
-  function unmaskLink() {
-    if (!linkHeld) return;
-    const st = state;
-    if (st && st.link && st.link.to === LINK_MASK) st.link = linkHeld.link;
-    linkHeld = null;
+  // 把对象树里被遮罩的 link 换回原件（就地改）
+  function restoreLinksIn(obj, depth) {
+    if (!obj || typeof obj !== 'object' || depth > 5) return false;
+    if (!Array.isArray(obj) && obj.link && typeof obj.link === 'object' && obj.link.to === LINK_MASK) {
+      if (linkHeld) obj.link = linkHeld.link;
+      return true;
+    }
+    let changed = false;
+    for (const k of Object.keys(obj)) {
+      const v = obj[k];
+      if (v && typeof v === 'object') changed = restoreLinksIn(v, depth + 1) || changed;
+    }
+    return changed;
   }
 
   function syncRegionBypass() {
-    if (!ANY_REGION) { unmaskLink(); return; }
-    const ugOpen = !!document.querySelector('.screen.active#screen-underground');
-    if (ugOpen) maskLink(); else unmaskLink();
+    maskLink();
   }
 
   if (ANY_REGION) {
@@ -489,7 +513,7 @@
   // 外加已经帮你重置了几次。
 
   const TOOL_LABEL = '地下通道';
-  const TOOL_VERSION = '1.3.1';
+  const TOOL_VERSION = '1.4.0';
 
   function showBadge() {
     try {
