@@ -1,5 +1,5 @@
 /* 由 build.mjs 从 pokecatch-underground.user.js 自动生成，请不要手改。
- * 源文件：tools/pokecatch-underground/pokecatch-underground.user.js  (v1.2.0)
+ * 源文件：tools/pokecatch-underground/pokecatch-underground.user.js  (v1.3.0)
  */
 if (!window.__PC_UNDER_INSTALLED__) {
   window.__PC_UNDER_INSTALLED__ = true;
@@ -149,6 +149,13 @@ if (!window.__PC_UNDER_INSTALLED__) {
           }
           if (hits >= 3) state = value;
         }
+        // 存档时把 link 还原 —— 见下面「地区限制」那节：临时拿走的 link 不能存进云端
+        if (linkHeld && value && typeof value === 'object' && value.link &&
+            value.link.to === LINK_MASK) {
+          const copy = Object.assign({}, value);
+          copy.link = Object.assign({}, value.link, { to: linkHeld.to });
+          return origStringify.call(JSON, copy, replacer, space);
+        }
       } catch (e) {
         // 忽略
       }
@@ -191,13 +198,65 @@ if (!window.__PC_UNDER_INSTALLED__) {
     get state() { return state; },
     get resets() { return resets; },
     get fetchPatched() { return !!(window.fetch && window.fetch.__pcUnder); },
+    get anyRegion() { return ANY_REGION; },
+    set anyRegion(v) { ANY_REGION = !!v; syncRegionBypass(); showBadge(); },
+    get linkMasked() { return !!linkHeld; },
     get pilotEnabled() { return PILOT.enabled; },
     set pilotEnabled(v) { PILOT.enabled = !!v; showBadge(); renderToggle(); },
     get pilotState() { return PILOT.state; },
     resetDailyQuota,
   };
 
-  /* ═══════════ 4. 自动航行 ═══════════ */
+  /* ═══════════ 4. 地区限制：地下通道可以用任意地区的宝可梦 ═══════════ */
+  //
+  // 地下通道在 Sinnoh，按游戏规则，**只有和目标「同一侧」的宝可梦能去**。
+  // 哪边算同一侧，是按存档里的 link 字段（交易 / 联机链接）分的：
+  //
+  //     vr = g => Io(g?.reg)                                     // 宝可梦的「本家」key
+  //     Lr = (g, Pe) => !b.link || Io(Pe)===b.link.to == (vr(g)===b.link.to)
+  //                          ↑ 没有 link 的话直接放行
+  //
+  // 也就是说：link 把地区分成两半（link.to 那一半 / 另一半），
+  // 目标区（Sinnoh）在哪一半，就只能派那一半的宝可梦。
+  // 全是关都地区的宝可梦、而 link.to 恰好是关都 → 一只都派不出去。
+  //
+  // 做法：**地下通道开着的时候把 link 暂时拿走**（can() 里的 !b.link 就成立 → 一律放行），
+  // 关掉地下通道再还回去。
+  //
+  // ⚠️ 必须保证「存回去的时候 link 是原样的」：
+  //    上面那个 JSON.stringify 钩子在序列化存档时会把它换回去，
+  //    所以云存档里的 link 不会被写坏 —— 这一步千万别删。
+  let ANY_REGION = true;            // 关掉就填 false（也可以在控制台 __PC_UNDER__.anyRegion = false）
+  const LINK_MASK = '__pc_link_hidden__';
+  let linkHeld = null;              // { link, to }
+
+  function maskLink() {
+    const st = state;
+    if (!st || !st.link || linkHeld) return;
+    linkHeld = { link: st.link, to: st.link.to };
+    // 用一个谁都不可能等于的字符串当 to：两边比较都是 false → Lr 判定为「同一侧」→ 放行
+    st.link = Object.assign(Object.create(st.link), { to: LINK_MASK });
+  }
+
+  function unmaskLink() {
+    if (!linkHeld) return;
+    const st = state;
+    if (st && st.link && st.link.to === LINK_MASK) st.link = linkHeld.link;
+    linkHeld = null;
+  }
+
+  function syncRegionBypass() {
+    if (!ANY_REGION) { unmaskLink(); return; }
+    const ugOpen = !!document.querySelector('.screen.active#screen-underground');
+    if (ugOpen) maskLink(); else unmaskLink();
+  }
+
+  if (ANY_REGION) {
+    setInterval(syncRegionBypass, 150);
+    syncRegionBypass();
+  }
+
+  /* ═══════════ 5. 自动航行 ═══════════ */
   //
   // 一次完整的地下通道远征，UI 上要手动点五个地方：
   //
@@ -319,7 +378,7 @@ if (!window.__PC_UNDER_INSTALLED__) {
   }
 
 
-  /* ═══════════ 5. 左下角的开关 ═══════════ */
+  /* ═══════════ 6. 左下角的开关 ═══════════ */
   //
   // 「自动航行」开关：点一下开 / 关，**只管自动航行这一件事**，
   // 速度倍率、时间扭曲、自动继续、蛋加速、配额清零全都照常跑。
@@ -367,14 +426,14 @@ if (!window.__PC_UNDER_INSTALLED__) {
     renderToggle();
   }
 
-  /* ═══════════ 6. 版本角标 ═══════════ */
+  /* ═══════════ 7. 版本角标 ═══════════ */
   //
   // 扩展和油猴都要手动更新/重新加载，光看「次数有没有变」分不清是「没生效」
   // 还是「跑的是旧版」。这个角标直接告诉你**这个页面实际跑的是哪一版**，
   // 外加已经帮你重置了几次。
 
   const TOOL_LABEL = '地下通道';
-  const TOOL_VERSION = '1.2.0';
+  const TOOL_VERSION = '1.3.0';
 
   function showBadge() {
     try {
@@ -382,6 +441,7 @@ if (!window.__PC_UNDER_INSTALLED__) {
       const bits = ['v' + TOOL_VERSION];
       if (UNLIMITED_RUNS) bits.push('已重置 ' + resets + ' 次');
       if (BYPASS_SERVER_LIMIT) bits.push('服务端已绕');
+      if (ANY_REGION) bits.push('全地区可用' + (linkHeld ? '·已放开' : ''));
       if (AUTO_PILOT) bits.push('自动航行 ' + (PILOT.enabled ? '开' : '关') + ' · ' + PILOT.runs + ' 趟 · ' + PILOT.state);
       reg[TOOL_LABEL] = bits.join(' · ');
       let el = document.getElementById('pc-tools-badge');
