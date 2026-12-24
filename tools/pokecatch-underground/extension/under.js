@@ -1,5 +1,5 @@
 /* 由 build.mjs 从 pokecatch-underground.user.js 自动生成，请不要手改。
- * 源文件：tools/pokecatch-underground/pokecatch-underground.user.js  (v1.4.0)
+ * 源文件：tools/pokecatch-underground/pokecatch-underground.user.js  (v1.4.1)
  */
 if (!window.__PC_UNDER_INSTALLED__) {
   window.__PC_UNDER_INSTALLED__ = true;
@@ -104,6 +104,19 @@ if (!window.__PC_UNDER_INSTALLED__) {
         const res = await origFetch.call(this, input, init);
         try {
           const url = typeof input === 'string' ? input : (input && input.url) || '';
+          // 云存档回来的数据如果带着坏 link，同样会在载入时崩 —— 在这里先修好再交出去
+          if (/\/rpc\/cloud_load(\?|$)/.test(url)) {
+            try {
+              const txt = await res.clone().text();
+              const data = origParse.call(JSON, txt);
+              if (dropBrokenLinks(data, 0)) {
+                const h2 = new Headers(res.headers);
+                h2.set('content-type', 'application/json');
+                return new Response(JSON.stringify(data), { status: 200, statusText: 'OK', headers: h2 });
+              }
+            } catch (e) { /* 忽略 */ }
+            return res;
+          }
           if (!/\/rpc\/under_seed(\?|$)/.test(url)) return res;
 
           const text = await res.clone().text();
@@ -255,6 +268,7 @@ if (!window.__PC_UNDER_INSTALLED__) {
         used数量: u ? Object.keys(u.used || {}).length : null,
         sent: u ? u.sent : null,
         已重置次数: resets,
+        修复过坏link: healed,
       };
     },
     get pilotEnabled() { return PILOT.enabled; },
@@ -262,6 +276,58 @@ if (!window.__PC_UNDER_INSTALLED__) {
     get pilotState() { return PILOT.state; },
     resetDailyQuota,
   };
+
+  /* ═══════════ 3b. 修复坏掉的 link（v1.4.1）═══════════ */
+  //
+  // ⚠️ 这是 v1.3.0 留下的坑，也是「登录不了游戏」的真凶：
+  //
+  //   v1.3.0 的遮罩用 Object.create(link) —— 新对象、原型指向原 link。
+  //   而 JSON.stringify 只序列化**自有属性**，于是存进存档的 link 变成
+  //       {"to":"kanto"}        ← from / side / at / stash 全没了
+  //
+  //   游戏载入时会执行（tower 商店的跨边物品搬运）：
+  //       k.money = ha.stash.money || 0;
+  //       k.items = ha.stash.items || (ha.stash.items = {});
+  //   stash 是 undefined → **TypeError → 每次载入都崩 → 表现为「登录不了」**。
+  //
+  // 修法：载入的时候（本地存档的 JSON.parse、云存档 cloud_load 的响应）
+  // 发现 link 缺字段就直接**删掉它**。游戏会当成「没有联机链接」：
+  //   · 不会再崩；
+  //   · 而且 can() 里 !k.link 直接放行 → **地区限制顺带也没了**。
+  const LINK_FIELDS_OK = (l) => l && typeof l === 'object' && !Array.isArray(l) &&
+    typeof l.from === 'string' && !!l.from &&
+    (l.side === 'from' || l.side === 'to') &&
+    typeof l.at === 'number' &&
+    !!l.stash && typeof l.stash === 'object';
+
+  let healed = 0;
+
+  function dropBrokenLinks(obj, depth) {
+    if (!obj || typeof obj !== 'object' || depth > 4) return false;
+    let changed = false;
+    if (obj.link && !LINK_FIELDS_OK(obj.link)) {
+      delete obj.link;
+      healed++;
+      changed = true;
+    }
+    for (const k of Object.keys(obj)) {
+      const v = obj[k];
+      if (v && typeof v === 'object' && !Array.isArray(v)) changed = dropBrokenLinks(v, depth + 1) || changed;
+    }
+    return changed;
+  }
+
+  // 本地存档：JSON.parse 出来就是游戏要用的状态，在它被读之前先修好
+  const origParse = JSON.parse;
+  if (!origParse.__pcUnder) {
+    const patched = function (txt, rev) {
+      const v = origParse.call(JSON, txt, rev);
+      try { dropBrokenLinks(v, 0); } catch (e) { /* 忽略 */ }
+      return v;
+    };
+    patched.__pcUnder = true;
+    JSON.parse = patched;
+  }
 
   /* ═══════════ 4. 地区限制：地下通道可以用任意地区的宝可梦 ═══════════ */
   //
@@ -298,7 +364,11 @@ if (!window.__PC_UNDER_INSTALLED__) {
     if (linkHeld && st.link.to === LINK_MASK) return;       // 已经遮罩
     if (!linkHeld) linkHeld = { link: st.link };           // 第一次遮罩，记下原件
     // 用一个谁都不可能等于的哨兵当 to：两边比较都是 false → 判定成「同一侧」→ 放行
-    st.link = Object.assign({}, linkHeld.link, { to: LINK_MASK });
+    // side 固定成 from：can() 的默认分支（队伍/电脑页面用的那个）走的是
+    //     side==="from" ? sr(g)!==link.to : sr(g)===link.to
+    // side 为 from 时条件恒成立 → 那个分支也放行。
+    // 存档时整个 link 对象会换回原件，side 也一起还原。
+    st.link = Object.assign({}, linkHeld.link, { to: LINK_MASK, side: 'from' });
   }
 
   // 把对象树里被遮罩的 link 换回原件（就地改）
@@ -502,7 +572,7 @@ if (!window.__PC_UNDER_INSTALLED__) {
   // 外加已经帮你重置了几次。
 
   const TOOL_LABEL = '地下通道';
-  const TOOL_VERSION = '1.4.0';
+  const TOOL_VERSION = '1.4.1';
 
   function showBadge() {
     try {
@@ -511,6 +581,7 @@ if (!window.__PC_UNDER_INSTALLED__) {
       if (UNLIMITED_RUNS) bits.push('已重置 ' + resets + ' 次');
       if (BYPASS_SERVER_LIMIT) bits.push('服务端已绕');
       if (ANY_REGION) bits.push('全地区可用' + (linkHeld ? '·已放开' : ''));
+      if (healed) bits.push('已修好坏link ×' + healed);
       if (AUTO_PILOT) bits.push('自动航行 ' + (PILOT.enabled ? '开' : '关') + ' · ' + PILOT.runs + ' 趟 · ' + PILOT.state);
       reg[TOOL_LABEL] = bits.join(' · ');
       let el = document.getElementById('pc-tools-badge');

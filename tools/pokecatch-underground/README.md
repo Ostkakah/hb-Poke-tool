@@ -249,6 +249,60 @@ __PC_UNDER__.lockInfo()
 关掉绕过用的方式：控制台 `__PC_UNDER__.anyRegion = false / true`，或者改脚本里的
 `ANY_REGION` 常量。角标里也会显示 `全地区可用·已放开`。
 
+
+---
+
+## v1.4.1：修掉「登录不了游戏」—— 坏 link 会让游戏载入就崩
+
+### 出了什么事
+
+v1.3.0 的遮罩用的是 `Object.create(link)`：新对象、原型指向原 link。
+但 **`JSON.stringify` 只序列化自有属性**，于是存进存档的 link 变成了：
+
+```json
+{"to":"kanto"}          ← from / side / at / stash 全没了
+```
+
+而游戏载入时（tower 商店的跨边物品搬运）会执行：
+
+```js
+k.money = ha.stash.money || 0;
+k.items = ha.stash.items || (ha.stash.items = {});   // ← stash 是 undefined → TypeError
+```
+
+**每次载入都崩** —— 表现就是「登录不了游戏」（游戏起不来，只能停在登录页）。
+
+### 怎么修
+
+1. **v1.4.0 的遮罩写法本身是对的**（`Object.assign({}, link, ...)` 会把全部字段拷过来），
+   所以以后不会再写坏存档；
+2. **v1.4.1 加了「坏 link 自动清理」**：载入的时候
+   （本地存档的 `JSON.parse`、云存档 `cloud_load` 的响应），
+   一旦发现 link 缺 `from`/`side`/`at`/`stash` 里的任何一项，就**直接删掉整个 link**。
+
+   游戏会当成「没有联机链接」：
+
+   - 不会再崩；
+   - 而且 `can()` 里 `!k.link` 直接放行 → **地区限制顺带也一起没了**
+     （不用再遮罩 `link.to` 了）。
+
+3. 遮罩仍然保留（给 link 健康的号用），并且把 `side` 也固定成 `from`，
+   这样 `can()` 的两个分支（地下通道用的 `region` 分支、队伍/电脑用的默认分支）都能放行。
+   存档时整个 link 对象会被换回原件，`side` 也一起还原。
+
+### 手动急救（脚本还没装好时用）
+
+游戏页面控制台执行：
+
+```js
+const s = JSON.parse(localStorage.getItem('gachamon-save-v1'));
+if (s.link && (!s.link.from || !s.link.side || !s.link.at || !s.link.stash)) {
+  delete s.link;
+  localStorage.setItem('gachamon-save-v1', JSON.stringify(s));
+  location.reload();
+}
+```
+
 ---
 
 ## 用法
