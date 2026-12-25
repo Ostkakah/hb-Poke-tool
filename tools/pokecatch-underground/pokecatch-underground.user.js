@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poke'Catch Online — 地下通道无限次数
 // @namespace    https://github.com/Ostkakah/hb-Poke-tool
-// @version      1.4.1
+// @version      1.4.2
 // @description  解除地下通道（Souterrain）每天 8 次的次数限制，打完自动重置剩余次数，可以一直打
 // @author       Ostkakah
 // @homepageURL  https://github.com/Ostkakah/hb-Poke-tool
@@ -222,8 +222,11 @@
   // 所以光把 used 表清空是不够的 —— 图标和点击都还是「锁着」。
   // 这里在清完之后触发一次面板重渲染：给搜索框派一个 input 事件，
   // 游戏会重算所有格子的锁定状态（输入框内容没变，筛选条件不变）。
+  let lastRefresh = 0;
   function refreshPicker() {
     if (!needRefresh) return;
+    if (Date.now() - lastRefresh < 2000) return;   // 最多 2 秒刷一次，别把面板刷爆
+    lastRefresh = Date.now();
     const search = document.querySelector('#evt-search');
     if (!search) return;              // 面板没开，下次再说
     needRefresh = false;
@@ -432,12 +435,41 @@
   //   #evt-go .mp-go           面板里的「出发」= 提交队伍 + 出发（会自己关面板）
   //   #evt-pick [data-evt-close] 面板的关闭键（注意是 data-evt-close，不是 evtClose）
   const AUTO_PILOT = true;         // 关掉就填 false
-  const AUTO_OPEN_SCREEN = true;   // 地下画面没开的时候自动切过去
-  const AUTO_PILOT_MS = 400;
+  // 默认**关**：自动切屏幕如果切不过去（被弹窗挡住/选择器对不上），会一直点导航把页面刷死。
+  // 想让它自己切，把这个改成 true（v1.4.2 起有看门狗兜底，但仍然建议手动开一次地下通道）。
+  const AUTO_OPEN_SCREEN = false;
+  const AUTO_PILOT_MS = 600;
   const PILOT_BAY = '0';
 
   // enabled 可以用左下角的开关随时切换（只影响自动航行，不影响别的加速）
-  const PILOT = { runs: 0, state: '待命', optimized: false, enabled: AUTO_PILOT };
+  const PILOT = {
+    runs: 0, state: '待命', optimized: false, enabled: AUTO_PILOT,
+    lastAction: '', lastActionAt: 0, sig: '', sigAt: Date.now(), stall: 0,
+  };
+  // 同一种点击的最小间隔（毫秒）—— 防止「点了没反应」时疯狂重复点
+  const ACTION_COOLDOWN = 1500;
+  // 多久没有任何进展就自动停手（毫秒）
+  const STALL_LIMIT = 8000;
+
+  // 页面状态指纹：变了就算有进展
+  function stateSig() {
+    const bay = document.querySelector('.ug-bay[data-bay="' + PILOT_BAY + '"]');
+    return [
+      bay ? bay.className : '-',
+      document.querySelector('#evt-pick.open') ? 'picker' : '-',
+      document.querySelector('#modal-root.open') ? 'modal' : '-',
+      PILOT.runs,
+    ].join('|');
+  }
+
+  // 要点某个东西之前先过一下保险丝
+  function mayAct(action) {
+    const now = Date.now();
+    if (PILOT.lastAction === action && now - PILOT.lastActionAt < ACTION_COOLDOWN) return false;
+    PILOT.lastAction = action;
+    PILOT.lastActionAt = now;
+    return true;
+  }
 
   function pilotTick() {
     // ── 挡路的弹窗 ──
@@ -447,9 +479,9 @@
     if (modal) {
       const btns = Array.from(modal.querySelectorAll('button'));
       const send = btns.find((b) => /仍然派出|Envoyer quand même/.test(b.textContent || ''));
-      if (send) { send.click(); PILOT.state = '确认派出'; return; }
+      if (send && mayAct('确认派出')) { send.click(); PILOT.state = '确认派出'; return; }
       const ok = btns.find((b) => /太棒了|Compris/i.test(b.textContent || ''));
-      if (ok) { ok.click(); PILOT.state = '关闭结算'; return; }
+      if (ok && mayAct('关闭结算')) { ok.click(); PILOT.state = '关闭结算'; return; }
       PILOT.state = '等弹窗';
       return;
     }
@@ -458,7 +490,7 @@
 
     // ── 跑完了 → 领回 ──
     const take = document.querySelector('[data-ug-take="' + PILOT_BAY + '"]');
-    if (take) {
+    if (take && mayAct('领回')) {
       take.click();
       PILOT.runs++;
       PILOT.optimized = false;
@@ -473,10 +505,10 @@
     if (picker) {
       if (!PILOT.optimized) {
         const opt = picker.querySelector('#evt-opt');
-        if (opt) { opt.click(); PILOT.optimized = true; PILOT.state = '一键优化'; return; }
+        if (opt && mayAct('一键优化')) { opt.click(); PILOT.optimized = true; PILOT.state = '一键优化'; return; }
       }
       const go = picker.querySelector('#evt-go .mp-go');
-      if (go && !go.disabled) {
+      if (go && !go.disabled && mayAct('面板出发')) {
         go.click();
         PILOT.optimized = false;
         PILOT.state = '面板出发';
@@ -497,10 +529,11 @@
     if (!go) { PILOT.state = '无舱位'; return; }
     if (go.disabled) {
       const slot = document.querySelector('[data-ug-slot="' + PILOT_BAY + '.0"]');
-      if (slot) { slot.click(); PILOT.state = '打开选队'; return; }
+      if (slot && mayAct('打开选队')) { slot.click(); PILOT.state = '打开选队'; return; }
       PILOT.state = '出发按钮不可用';
       return;
     }
+    if (!mayAct('出发')) return;
     go.click();
     PILOT.state = '出发';
   }
@@ -508,12 +541,33 @@
   function pilotLoop() {
     if (!PILOT.enabled) { PILOT.state = '已暂停'; return; }
     try {
+      // ── 看门狗：页面状态一直没变 → 说明点了没用 → 自动停手，别把页面刷死 ──
+      const sig = stateSig();
+      const now = Date.now();
+      if (sig !== PILOT.sig) {
+        PILOT.sig = sig;
+        PILOT.sigAt = now;
+        PILOT.stall = 0;
+      } else if (now - PILOT.sigAt > STALL_LIMIT) {
+        PILOT.enabled = false;
+        // 把最近的提示文案带出来，方便一眼看出是哪一步卡住了
+        const toasts = (document.querySelector('#toasts') || {}).innerText || '';
+        const why = toasts.replace(/\s+/g, ' ').trim().slice(-40);
+        PILOT.state = '已暂停(8秒无进展)' + (why ? ':' + why : '');
+        showBadge();
+        return;
+      }
+
       // 地下画面没开 → 先切过去（战斗中的时候不动，免得打断战斗）
       if (AUTO_OPEN_SCREEN && !document.querySelector('.screen.active#screen-underground')) {
         const adv = state && state.adv;
         const busy = adv && (adv.battle || adv.pending);
         const nav = document.querySelector('[data-screen="underground"]');
-        if (!busy && nav && !nav.disabled) { nav.click(); PILOT.state = '打开地下'; }
+        // 切不过去就别一直点（可能是被弹窗挡住了）
+        if (!busy && nav && !nav.disabled && mayAct('打开地下')) {
+          nav.click();
+          PILOT.state = '打开地下';
+        }
         return;
       }
       if (!document.querySelector('.screen.active#screen-underground')) return;
@@ -583,7 +637,7 @@
   // 外加已经帮你重置了几次。
 
   const TOOL_LABEL = '地下通道';
-  const TOOL_VERSION = '1.4.1';
+  const TOOL_VERSION = '1.4.2';
 
   function showBadge() {
     try {
